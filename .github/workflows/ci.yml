@@ -24,6 +24,9 @@ jobs:
       - name: Python tests
         run: python3 -m unittest discover -s tests
 
+      - name: End-to-end smoke (python host)
+        run: python3 scripts/ci_smoke.py -- python3 landir.py
+
   # Same suite on macOS (docs/plans/2026-11-29-macos-2.md): landir.py must
   # behave identically on Darwin.
   python-macos:
@@ -36,6 +39,9 @@ jobs:
           python-version: "3.12"
       - name: Python tests
         run: python3 -m unittest discover -s tests
+
+      - name: End-to-end smoke (python host)
+        run: python3 scripts/ci_smoke.py -- python3 landir.py
 
   test:
     runs-on: ubuntu-latest
@@ -64,6 +70,11 @@ jobs:
           norm < SBOM.spdx.json > /tmp/sbom-old.json
           diff /tmp/sbom-old.json /tmp/sbom-new.json
 
+      - name: End-to-end smoke (rust host)
+        run: |
+          cargo build --locked
+          python3 scripts/ci_smoke.py -- ./target/debug/landir
+
   # cargo test --locked on macOS too (macos-latest is arm64, so this also
   # covers Apple Silicon) — docs/plans/2026-11-29-macos-2.md. audit and the
   # SBOM check stay on the ubuntu job: both are Cargo.lock-derived and
@@ -76,6 +87,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: Rust tests
         run: cargo test --locked
+
+      - name: End-to-end smoke (rust host)
+        run: |
+          cargo build --locked
+          python3 scripts/ci_smoke.py -- ./target/debug/landir
 
   # The pub bumps and the app itself need a Flutter gate: matching the
   # SDK Rolling builds the APK with means a pubspec that cannot resolve

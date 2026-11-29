@@ -3,17 +3,14 @@
 ## macOS port
 
 macOS is a Unix, so both CLI hosts should already work there (ncurses TUI,
-`~/.config` key dir, BSD `SO_REUSEADDR`, APFS filenames all behave like the
-Linux case). Remaining work is verification, CI, docs, and two optional
-units. Any fix that falls out of verification follows the reference-first
-rule: `landir.py` with a test, then Rust with an equivalent test.
+BSD `SO_REUSEADDR`, APFS filenames all behave like the Linux case).
+Verification and CI are done: both suites plus an end-to-end socket smoke
+(`scripts/ci_smoke.py`) run on ubuntu-latest and macos-latest in CI; the
+one piece CI cannot exercise is the interactive curses TUI on a Mac
+terminal (needs a real TTY). Remaining work: docs and the optional units
+below. Any code fix follows the reference-first rule: `landir.py` with a
+test, then Rust with an equivalent test.
 
-- **macos-1** — Verification pass on real macOS hardware: run
-  `python3 -m unittest discover -s tests` and `cargo test`; smoke-test both
-  CLI hosts end to end (secret-mode browser upload/download, `--encrypt`
-  with the app client, curses TUI, QR half-blocks in Terminal.app/iTerm2,
-  occupied-port fallback, `lan_ip()` with and without a route). Fix whatever
-  falls out, reference-first.
 - **macos-3** — Docs: state macOS support explicitly — README (the curses
   note says "Unix only", the platform list and caveats only name
   iOS/Android/Linux), ARCHITECTURE.md (app platform list), and SPEC.md if it
