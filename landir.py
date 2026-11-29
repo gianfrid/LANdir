@@ -456,8 +456,9 @@ def eph_public_key_of(envelope: bytes) -> bytes:
 # --- Host key (the long-term X25519 identity of this host) -------------------
 # Persisted outside uploads/ (never served) so the key survives restarts and
 # app clients can pin it. Location: $LANDIR_KEY_DIR, else $XDG_CONFIG_HOME/landir,
-# else ~/.config/landir, else a .landir/ dir next to the uploads dir (the
-# fallback covers containers running without HOME).
+# else the platform default under $HOME — ~/Library/Application Support/landir
+# on macOS, ~/.config/landir elsewhere — else a .landir/ dir next to the
+# uploads dir (the fallback covers containers running without HOME).
 
 HOST_KEY_FILE = "host_key.bin"
 
@@ -471,6 +472,8 @@ def host_key_dir() -> str:
         return os.path.join(xdg, "landir")
     home = os.environ.get("HOME")
     if home:
+        if sys.platform == "darwin":
+            return os.path.join(home, "Library", "Application Support", "landir")
         return os.path.join(home, ".config", "landir")
     return os.path.join(os.path.dirname(UPLOAD_DIR) or ".", ".landir")
 

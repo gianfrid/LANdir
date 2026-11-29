@@ -1652,5 +1652,60 @@ class Python37GrammarTests(unittest.TestCase):
         self._assert_37_grammar(os.path.abspath(__file__))
 
 
+class HostKeyDirTests(unittest.TestCase):
+    """host_key_dir() resolution order, including the macOS default
+    (~/Library/Application Support/landir). Runs on every platform: the
+    darwin branch is exercised by patching sys.platform."""
+
+    ENV_KEYS = ("LANDIR_KEY_DIR", "XDG_CONFIG_HOME", "HOME")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fds = load_server(["--dir", tempfile.mkdtemp(), "--insecure"])
+
+    def _resolve(self, platform, env):
+        saved_env = {k: os.environ.get(k) for k in self.ENV_KEYS}
+        saved_platform = sys.platform
+        try:
+            for k in self.ENV_KEYS:
+                os.environ.pop(k, None)
+            os.environ.update(env)
+            sys.platform = platform
+            return self.fds.host_key_dir()
+        finally:
+            sys.platform = saved_platform
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_landir_key_dir_wins(self):
+        self.assertEqual(
+            self._resolve("darwin", {"LANDIR_KEY_DIR": "/k", "HOME": "/h"}),
+            "/k")
+
+    def test_xdg_wins_over_home_on_macos_too(self):
+        self.assertEqual(
+            self._resolve("darwin", {"XDG_CONFIG_HOME": "/x", "HOME": "/h"}),
+            os.path.join("/x", "landir"))
+
+    def test_macos_default_is_application_support(self):
+        self.assertEqual(
+            self._resolve("darwin", {"HOME": "/h"}),
+            os.path.join("/h", "Library", "Application Support", "landir"))
+
+    def test_other_unix_default_is_dot_config(self):
+        self.assertEqual(
+            self._resolve("linux", {"HOME": "/h"}),
+            os.path.join("/h", ".config", "landir"))
+
+    def test_no_home_falls_back_next_to_uploads(self):
+        self.assertEqual(
+            self._resolve("darwin", {}),
+            os.path.join(os.path.dirname(self.fds.UPLOAD_DIR) or ".",
+                         ".landir"))
+
+
 if __name__ == "__main__":
     unittest.main()

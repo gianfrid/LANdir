@@ -15,11 +15,6 @@ test, then Rust with an equivalent test.
   note says "Unix only", the platform list and caveats only name
   iOS/Android/Linux), ARCHITECTURE.md (app platform list), and SPEC.md if it
   gains any macOS-specific convention.
-- **macos-4** — (optional polish) Idiomatic host-key dir: try
-  `~/Library/Application Support/landir` before the XDG/HOME fallback in
-  `host_key_dir()` (landir.py) and `src/crypto.rs::host_key_dir`, with tests
-  in both suites. Current `~/.config/landir` works; this is convention, not a
-  defect.
 - **macos-5** — (optional, Linux-desktop scale) Flutter macOS desktop host:
   `flutter create --platforms=macos .` runner, implement the
   `app/lib/src/platform/` channels for macOS (folder_picker,
