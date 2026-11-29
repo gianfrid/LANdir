@@ -12,8 +12,10 @@ Covers:
 - safe_name: sanitizing, traversal rejection, collision handling
 - the HTTP server: secret (default) and --insecure token routing, upload handling
 - a startup smoke test (renders a QR for the launch URL)
+- the Python 3.7 grammar floor for landir.py (README: "Python 3.7+")
 """
 
+import ast
 import http.client
 import importlib.util
 import json
@@ -1617,6 +1619,38 @@ class MaxUploadEncryptedServerTests(EncryptedServerTests):
         self.assertEqual(st, 200)
         self.assertEqual(opened, b"OK")
         self.assertEqual(self.read_saved("edge.bin"), b"y" * 800)
+
+# --------------------------------------------------------------------------
+# Python 3.7 compatibility floor. README promises landir.py runs on a bare
+# python3 3.7+, but CI runs on a modern interpreter (setup-python no longer
+# ships 3.9 on current ubuntu images), so the floor is enforced here by
+# parsing the sources with the 3.7 grammar: walrus, match statements,
+# positional-only parameters and other newer syntax are SyntaxErrors under
+# feature_version=(3, 7). The parser cannot see runtime-only APIs added
+# after 3.7 (removeprefix, …) — keep to the documented 3.7 stdlib surface.
+
+
+class Python37GrammarTests(unittest.TestCase):
+
+    def _assert_37_grammar(self, path):
+        if sys.version_info < (3, 8):
+            self.skipTest("ast.parse feature_version needs Python 3.8+")
+        with open(path, "r", encoding="utf-8") as fh:
+            src = fh.read()
+        try:
+            ast.parse(src, filename=path, feature_version=(3, 7))
+        except SyntaxError as e:
+            self.fail("%s uses syntax newer than Python 3.7: %s"
+                      % (os.path.basename(path), e))
+
+    def test_landir_parses_under_37_grammar(self):
+        self._assert_37_grammar(SERVER)
+
+    def test_this_suite_parses_under_37_grammar(self):
+        # SPEC's testing instructions run this suite on the same bare
+        # python3, so the tests must stay 3.7-compatible too.
+        self._assert_37_grammar(os.path.abspath(__file__))
+
 
 if __name__ == "__main__":
     unittest.main()

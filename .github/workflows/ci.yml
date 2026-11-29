@@ -8,20 +8,19 @@ on:
 
 jobs:
   python:
-    strategy:
-      fail-fast: false
-      matrix:
-        # landir.py must keep running on a bare old python3 (README claims
-        # 3.7+); 3.9 is the oldest prebuilt on the current runner images.
-        # Newer-syntax regressions (walrus, match, removeprefix, …) fail here.
-        python-version: ["3.9", "3.12"]
+    # landir.py must keep running on a bare old python3 (README claims 3.7+).
+    # That floor is enforced by a stdlib-only ast grammar check in
+    # tests/test_landir.py (feature_version=(3, 7)), which runs here on a
+    # modern interpreter: setup-python no longer ships 3.9 on ubuntu-latest
+    # (Ubuntu 26.04), and pinning an older runner image would only defer the
+    # same breakage until that image is retired.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
       - name: Python tests
         run: python3 -m unittest discover -s tests
 
