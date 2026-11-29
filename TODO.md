@@ -14,9 +14,6 @@ rule: `landir.py` with a test, then Rust with an equivalent test.
   with the app client, curses TUI, QR half-blocks in Terminal.app/iTerm2,
   occupied-port fallback, `lan_ip()` with and without a route). Fix whatever
   falls out, reference-first.
-- **macos-2** — CI: add a `macos-latest` matrix leg to the Python and Rust
-  jobs in `.github/workflows/ci.yml` (the app job stays Linux until macos-5
-  exists).
 - **macos-3** — Docs: state macOS support explicitly — README (the curses
   note says "Unix only", the platform list and caveats only name
   iOS/Android/Linux), ARCHITECTURE.md (app platform list), and SPEC.md if it
