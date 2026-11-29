@@ -16,7 +16,7 @@ percent-encoding = "2"
 # (docs/design/001-qr-paired-app-encryption.md): X25519 ‖ HKDF-SHA256 ‖
 # ChaCha20-Poly1305, fixed ciphersuite, envelopes 'L' ‖ …
 x25519-dalek = { version = "2", features = ["static_secrets"] }
-chacha20poly1305 = "0.10"
+chacha20poly1305 = "0.11"
 hkdf = "0.12"
 sha2 = "0.10"
 # TUI when attached to a terminal (pure Rust, musl-static friendly for the
