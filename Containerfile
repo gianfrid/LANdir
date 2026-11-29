@@ -26,7 +26,7 @@ RUN case "$TARGETARCH" in \
 # Runs as the unprivileged nonroot UID 65532 (same user as the -nonroot variant).
 # Pinned by digest (multi-arch index). Dependabot keeps tag+digest in sync;
 # manual fallback: scripts/update-distroless-digest.sh
-FROM gcr.io/distroless/static-debian13:latest@sha256:1a64f46364620465ef9e9a8f5413757dfdf22695e050bbfd7303eeaf17a59383
+FROM gcr.io/distroless/static-debian13:latest@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
 # Links the ghcr package to this repository on first push — without it the
 # GITHUB_TOKEN can be denied (read_package) when pushing to the namespace.
 LABEL org.opencontainers.image.source="https://github.com/gianfrid/landir"
