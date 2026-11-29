@@ -35,3 +35,11 @@ Consequences that are deliberate, not accidental:
   minSdk 26, iOS 15+.
 
 Status: accepted
+
+Amendment (2026-11-29): a macOS desktop target (`app/macos/`) was added.
+No Dart changes were needed — every platform branch treats non-Android/iOS
+as "desktop" (dart:io sinks, path_provider, file_picker), so macOS rides
+the existing desktop path; the Android-only channels (MediaStore, hotspot,
+SAF, share-intent) are never invoked there. CI runs the app's analyze/test
+plus a debug `flutter build macos` on macos-latest. See
+[docs/plans/2026-11-29-macos-5.md](../plans/2026-11-29-macos-5.md).

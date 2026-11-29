@@ -74,7 +74,7 @@ Cargo project on axum/tokio, distributed as a distroless container image
 
 ## Flutter app — `app/`
 
-One Flutter/Dart codebase for Android, iOS, and Linux desktop (see
+One Flutter/Dart codebase for Android, iOS, Linux, and macOS desktop (see
 [ADR 0001](docs/adr/0001-flutter-multiplatform.md) for why). Layout:
 
 - **`app/lib/src/core/` — pure Dart, no Flutter imports**, testable on the

@@ -33,7 +33,7 @@ use it.
 
 - `landir.py` — single-file, zero-dependency Python application (server, HTML page, upload handling, QR code encoder/renderer, pure-stdlib sealed-mode crypto). Reference implementation; must run on a bare python3.
 - `src/` + `Cargo.toml` — Rust implementation (axum/tokio). Same CLI and endpoints; distributed as a container image, so crates are fine here.
-- `app/` — Flutter app (Android, iOS, Linux desktop). Hosts the drop server on the phone and acts as a client to any LANdir server. Pure-Dart core in `app/lib/src/core/` is tested against golden vectors from `landir.py`. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ADR 0001](docs/adr/0001-flutter-multiplatform.md).
+- `app/` — Flutter app (Android, iOS, Linux, macOS desktop). Hosts the drop server on the phone and acts as a client to any LANdir server. Pure-Dart core in `app/lib/src/core/` is tested against golden vectors from `landir.py`. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ADR 0001](docs/adr/0001-flutter-multiplatform.md).
 - `tests/test_landir.py` — stdlib-unittest suite for the Python version (no dependencies).
 - `uploads/` — default upload target, created on start. Runtime data, do not commit.
 
@@ -173,10 +173,10 @@ cargo test              # unit + in-process endpoint tests (no sockets)
 cargo build --release --target x86_64-unknown-linux-musl
 ```
 
-## Flutter app (Android / iOS / Linux)
+## Flutter app (Android / iOS / Linux / macOS)
 
 The `app/` directory is a Flutter project implementing the host server (role #1)
-and client (role #2) for Android, iOS, and Linux desktop. The security-critical
+and client (role #2) for Android, iOS, Linux, and macOS desktop. The security-critical
 core (`app/lib/src/core/`) is pure Dart, tested against golden vectors exported
 from `landir.py` via `scripts/export_golden.py`.
 
@@ -207,11 +207,13 @@ flutter analyze
 # Run on a connected device or desktop:
 flutter run                       # debug build
 flutter run -d linux              # Linux desktop
+flutter run -d macos              # macOS desktop
 
 # Release builds:
 flutter build apk --release       # Android (sideload; debug-signed until a release key is configured)
 flutter build ios --release       # iOS (requires Xcode + Apple Developer account)
 flutter build linux --release     # Linux desktop bundle
+flutter build macos --release     # macOS desktop bundle (requires Xcode; signing/notarization for distribution)
 ```
 
 See [GLOSSARY.md](GLOSSARY.md) for terminology.

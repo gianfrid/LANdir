@@ -122,6 +122,34 @@ jobs:
       - name: App tests
         run: flutter test
 
+  # Same Dart gates on macOS, plus a debug build of the macOS runner
+  # (Xcode ships on macos-latest) — docs/plans/2026-11-29-macos-5.md.
+  app-macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Fetch packages
+        run: flutter pub get
+
+      - name: Static analysis
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: App tests
+        run: flutter test
+
+      - name: Build macOS app (debug)
+        run: flutter build macos --debug
+
 # The container image build + smoke test lives in rolling.yml (it publishes
 # the amd64 image on every push); arm64 is built by the monthly scheduled
 # workflow arm64-monthly.yml.
