@@ -6,7 +6,10 @@ host implementations — `landir.py` (Python, the reference), `src/` (Rust,
 containerized), and `app/` (Flutter, phone/desktop) — that must interoperate:
 same endpoints and security rules (see [SPEC.md](SPEC.md)), so any client
 works against any host. `landir.py` is the reference: a behavior change
-lands there first (with tests), then is ported.
+lands there first (with tests), then is ported. The CLI hosts run on Linux
+and macOS — CI runs both suites plus an end-to-end smoke of each host on
+ubuntu-latest and macos-latest — while the Rust build is additionally
+shipped as a Linux container image.
 
 ## Shared endpoint model (all implementations)
 

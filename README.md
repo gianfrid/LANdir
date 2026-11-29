@@ -44,6 +44,11 @@ python3 landir.py [--port PORT] [--dir UPLOADS_DIR] [--insecure | --encrypt]
 # defaults: port 8000, uploads in ./uploads, secret mode ON
 ```
 
+Both CLI hosts run on Linux and macOS; CI runs each test suite plus an
+end-to-end socket smoke of both hosts (`scripts/ci_smoke.py`) on
+`ubuntu-latest` and `macos-latest` on every push, so a macOS regression
+fails the build. (The container image below is Linux-only.)
+
 Or run it straight from GitHub, no clone needed — arguments after `--` are passed to `landir.py` (uploads land in `./uploads` of your current directory):
 
 ```bash
