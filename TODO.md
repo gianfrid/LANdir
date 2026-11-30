@@ -5,11 +5,6 @@
 CI run 46320743121: `python`, `app`, and the whole Rolling workflow are
 green; four jobs failed, each with a distinct root cause:
 
-- **ci-fix-3** — `python-macos`: the two startup smoke tests capture child
-  stdout with a blocking `readline()` under a 10 s deadline; on the loaded
-  macOS runner only the first line was captured before the deadline.
-  Fix: deadline-aware select-based capture, 30 s deadline, child returncode
-  in failure messages (tests/test_landir.py only).
 - **ci-fix-4** — `test` (ubuntu): `cargo audit` fails on RUSTSEC-2026-0620
   (published 2026-11-29): curve25519-dalek 4.1.3 AVX-512 scalar-multiplication
   bug, patched in >=5.1.0. Pre-existing, unrelated to the push. Fix per repo

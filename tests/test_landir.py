@@ -21,6 +21,7 @@ import importlib.util
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -851,6 +852,30 @@ class SecretServerTests(ServerTestBase):
         self.assertEqual(self.get(f"/{other}/fl/s.txt").status, 404)
 
 
+def _capture_startup(proc, timeout=30):
+    """Read the child's merged stdout/stderr until EOF, the QR marker, or
+    the deadline. Deadline-aware (select on the raw fd): a blocking
+    readline under a short deadline truncated the capture on slow CI
+    runners (macOS), where the first line arrived near the deadline."""
+    out = b""
+    deadline = time.time() + timeout
+    fd = proc.stdout.fileno()
+    while time.time() < deadline:
+        ready, _, _ = select.select([fd], [], [], max(0.0, deadline - time.time()))
+        if not ready:
+            break  # deadline hit
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            break  # EOF: child exited
+        out += chunk
+        text = out.decode(errors="replace")
+        # stop once the QR (rendered after the Open URL line) is fully
+        # printed or explicitly skipped
+        if "(no QR" in text or "▀" in text:
+            break
+    return out.decode(errors="replace")
+
+
 class StartupSmokeTest(unittest.TestCase):
     def test_startup_prints_url_with_qr(self):
         # grab a free port, then launch the real script
@@ -864,26 +889,14 @@ class StartupSmokeTest(unittest.TestCase):
                  "--dir", updir],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             try:
-                deadline = time.time() + 10
-                out = b""
-                while time.time() < deadline:
-                    line = proc.stdout.readline()
-                    if not line:
-                        break
-                    out += line
-                    text = out.decode()
-                    # stop once the QR (rendered after the Open URL line)
-                    # is fully printed or explicitly skipped
-                    if ("(no QR" in line.decode()
-                            or "▀" in text):
-                        break
-                text = out.decode()
+                text = _capture_startup(proc)
                 self.assertIn("▀", text)  # QR rendered
                 self.assertIn("Ctrl+C", text)
                 # the printed URL points at this port and carries a token
                 m = re.search(rf"Open http://[\d.]+:{port}/([A-Za-z0-9_-]+)/",
                               text)
-                self.assertTrue(m, f"no token URL in output: {text[:200]!r}")
+                self.assertTrue(m, f"no token URL in output "
+                                   f"(child rc={proc.poll()}): {text[:200]!r}")
                 self.assertRegex(m.group(1), r"^[A-Za-z0-9_-]{22}$")
             finally:
                 proc.stdout.close()
@@ -905,21 +918,12 @@ class StartupEncryptSmokeTest(unittest.TestCase):
                  "--dir", updir, "--encrypt"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             try:
-                deadline = time.time() + 10
-                out = b""
-                while time.time() < deadline:
-                    line = proc.stdout.readline()
-                    if not line:
-                        break
-                    out += line
-                    text = out.decode()
-                    if "(no QR" in line.decode() or "▀" in text:
-                        break
-                text = out.decode()
+                text = _capture_startup(proc)
                 notice = [ln for ln in text.splitlines()
                           if ln.startswith("Encryption mode ON")]
                 self.assertEqual(1, len(notice),
-                                 f"encrypt notice must be one line: {text!r}")
+                                 f"encrypt notice must be one line "
+                                 f"(child rc={proc.poll()}): {text!r}")
                 self.assertIn("LANdir app", notice[0])
                 self.assertIn("404", notice[0])
                 self.assertLessEqual(len(notice[0]), 80)
