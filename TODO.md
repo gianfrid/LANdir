@@ -15,11 +15,17 @@ aligned version strings, and release notes. `release.yml` has never run
   `1.0.0-alpha+1` → `0.1.0+1` (`Cargo.toml` is already `0.1.0`;
   `landir.py` stays versionless — single-file by design, the tag is its
   version). Bump pubspec build number to `+1`.
-- **release-2** — Version-pinned container image on `v*` tags: add an
-  image job to `release.yml` that builds the `Containerfile` for
-  amd64 (+arm64) and pushes `ghcr.io/<owner>/landir:<tag>` and
-  `:<major>.<minor>` next to the moving tags, then smoke-tests the tagged
-  image like rolling.yml does. Keeps `:latest` semantics unchanged.
+- **release-2** — Version-pinned container images on `v*` tags, arm64
+  included: add an image job to `release.yml` that builds the
+  `Containerfile` for **amd64 and arm64** (buildx + qemu, as
+  arm64-monthly.yml does today) and pushes
+  `ghcr.io/<owner>/landir:<tag>` and `:<major>.<minor>` for both
+  architectures next to the moving tags, then smoke-tests the tagged
+  images like rolling.yml does. Removes
+  `.github/workflows/arm64-monthly.yml` — the monthly scheduled arm64
+  build is superseded by the tag build (rolling `:latest`/`:rolling`
+  stay amd64-only per push); update the README/ARCHITECTURE references
+  to the monthly workflow and the `:arm64` tag accordingly.
 - **release-3** — Windows exe release artifact: `scripts/build-windows.sh`
   (`flutter build windows --release`, zip the bundle as
   `landir-windows-x64.zip`) + a `windows` job in `release.yml` on
