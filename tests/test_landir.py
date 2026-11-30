@@ -409,6 +409,48 @@ class SafeNameTests(unittest.TestCase):
         self.assertEqual(self.fds.safe_name("héü&$;ls.txt"), "h_____ls.txt")
         self.assertEqual(self.fds.safe_name("it's;rm -rf"), "it_s_rm -rf")
 
+    def test_win32_reserved_names_get_generated_name(self):
+        # CON/PRN/AUX/NUL/COM1-9/LPT1-9 (any case, any extension) open a
+        # device on Windows instead of creating a file — rejected on every
+        # platform so stored names stay portable (windows-5)
+        for raw in ("CON", "con.txt", "AuX", "nul.md", "COM1", "LPT9",
+                    "lpt3.tar.gz"):
+            with self.subTest(raw=raw):
+                self.assertRegex(self.fds.safe_name(raw),
+                                 r"^file_\d{8}_\d{6}_\d+$")
+
+    def test_win32_trailing_dot_gets_generated_name(self):
+        # Win32 strips trailing dots on create, so "foo." would diverge
+        # from the listed name
+        for raw in ("foo.", "foo. ", "a.."):
+            with self.subTest(raw=raw):
+                self.assertRegex(self.fds.safe_name(raw),
+                                 r"^file_\d{8}_\d{6}_\d+$")
+
+    def test_win32_lookalikes_stay_valid(self):
+        for raw, expected in (("console.txt", "console.txt"),
+                              ("COM10", "COM10"),
+                              ("cone.md", "cone.md"),
+                              ("auxiliary.txt", "auxiliary.txt"),
+                              ("foo.txt.", None),  # trailing dot: rejected
+                              ):
+            with self.subTest(raw=raw):
+                got = self.fds.safe_name(raw)
+                if expected is None:
+                    self.assertRegex(got, r"^file_\d{8}_\d{6}_\d+$")
+                else:
+                    self.assertEqual(got, expected)
+
+    def test_win32_names_rejected_in_download_lookup(self):
+        self.assertIsNone(self.fds.download_lookup("CON"))
+        self.assertIsNone(self.fds.download_lookup("con.txt"))
+        self.assertIsNone(self.fds.download_lookup("foo."))
+        self.assertIsNone(self.fds.download_lookup("sub/COM1"))
+        # path components go through the same check
+        self.assertEqual(self.fds._safe_path_component("AUX"), "")
+        self.assertEqual(self.fds._safe_path_component("a."), "")
+        self.assertEqual(self.fds._safe_path_component("cone.md"), "cone.md")
+
     def test_existing_file_gets_timestamp_suffix(self):
         orig = os.path.join(self.tmp.name, "exists.txt")
         open(orig, "w").close()
@@ -926,8 +968,10 @@ class StartupSmokeTest(unittest.TestCase):
                                    f"(child rc={proc.poll()}): {text[:200]!r}")
                 self.assertRegex(m.group(1), r"^[A-Za-z0-9_-]{22}$")
             finally:
-                _mark("close stdout")
-                proc.stdout.close()
+                # terminate BEFORE closing stdout: on Windows CloseHandle
+                # on the pipe blocks while the reader thread has a pending
+                # ReadFile (ci-fix-9); killing the child breaks the pipe
+                # so the pending read returns and the close is safe.
                 _mark("terminate")
                 proc.terminate()
                 _mark("wait")
@@ -936,6 +980,8 @@ class StartupSmokeTest(unittest.TestCase):
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+                _mark("close stdout")
+                proc.stdout.close()
                 _mark("done")
 
 
@@ -968,8 +1014,10 @@ class StartupEncryptSmokeTest(unittest.TestCase):
                 # the QR/printed URL still carries the host key fragment
                 self.assertRegex(text, rf"Open http://[\d.]+:{port}/#k=")
             finally:
-                _mark("close stdout")
-                proc.stdout.close()
+                # terminate BEFORE closing stdout: on Windows CloseHandle
+                # on the pipe blocks while the reader thread has a pending
+                # ReadFile (ci-fix-9); killing the child breaks the pipe
+                # so the pending read returns and the close is safe.
                 _mark("terminate")
                 proc.terminate()
                 _mark("wait")
@@ -978,6 +1026,8 @@ class StartupEncryptSmokeTest(unittest.TestCase):
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+                _mark("close stdout")
+                proc.stdout.close()
                 _mark("done")
 
 
