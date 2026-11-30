@@ -1,5 +1,5 @@
 name: landir_app
-description: "LANdir - LAN file drop server and client (Flutter app for Android, iOS, Linux, macOS)."
+description: "LANdir - LAN file drop server and client (Flutter app for Android, iOS, Linux, macOS, Windows)."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -78,6 +78,7 @@ flutter_launcher_icons:
   ios: true
   linux: true
   macos: true
+  windows: true
   image_path: assets/icon.png
   remove_alpha_ios: true
 

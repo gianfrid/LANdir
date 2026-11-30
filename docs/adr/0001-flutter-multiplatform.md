@@ -43,3 +43,9 @@ the existing desktop path; the Android-only channels (MediaStore, hotspot,
 SAF, share-intent) are never invoked there. CI runs the app's analyze/test
 plus a debug `flutter build macos` on macos-latest. See
 [docs/plans/2026-11-29-macos-5.md](../plans/2026-11-29-macos-5.md).
+
+Amendment (2026-11-30): a Windows desktop target (`app/windows/`) was added,
+same shape as the macOS one — no Dart changes needed, the desktop branches
+ride as-is. CI runs the app's analyze/test plus a debug
+`flutter build windows` on windows-latest. See
+[docs/plans/2026-11-30-windows-8.md](../plans/2026-11-30-windows-8.md).

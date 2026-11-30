@@ -175,10 +175,10 @@ cargo test              # unit + in-process endpoint tests (no sockets)
 cargo build --release --target x86_64-unknown-linux-musl
 ```
 
-## Flutter app (Android / iOS / Linux / macOS)
+## Flutter app (Android / iOS / Linux / macOS / Windows)
 
 The `app/` directory is a Flutter project implementing the host server (role #1)
-and client (role #2) for Android, iOS, Linux, and macOS desktop. The security-critical
+and client (role #2) for Android, iOS, Linux, macOS, and Windows desktop. The security-critical
 core (`app/lib/src/core/`) is pure Dart, tested against golden vectors exported
 from `landir.py` via `scripts/export_golden.py`.
 
@@ -210,12 +210,14 @@ flutter analyze
 flutter run                       # debug build
 flutter run -d linux              # Linux desktop
 flutter run -d macos              # macOS desktop
+flutter run -d windows            # Windows desktop
 
 # Release builds:
 flutter build apk --release       # Android (sideload; debug-signed until a release key is configured)
 flutter build ios --release       # iOS (requires Xcode + Apple Developer account)
 flutter build linux --release     # Linux desktop bundle
 flutter build macos --release     # macOS desktop bundle (requires Xcode; signing/notarization for distribution)
+flutter build windows --release   # Windows desktop bundle (requires MSVC + Windows SDK)
 ```
 
 See [GLOSSARY.md](GLOSSARY.md) for terminology.
