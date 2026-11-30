@@ -35,7 +35,6 @@ mod security;
 mod server;
 mod tui;
 
-use std::io::Read;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::exit;
@@ -147,9 +146,9 @@ fn parse_origin(raw: &str) -> Result<String, String> {
 }
 
 pub(crate) fn urandom_into(buf: &mut [u8]) {
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(buf))
-        .expect("failed to read /dev/urandom");
+    // getrandom, not a /dev/urandom read: the file does not exist on
+    // Windows. Works on every target this binary ships for.
+    getrandom::fill(buf).expect("failed to read OS entropy");
 }
 
 fn urandom(n: usize) -> Vec<u8> {

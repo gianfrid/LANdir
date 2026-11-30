@@ -19,6 +19,11 @@ x25519-dalek = { version = "3", features = ["static_secrets"] }
 chacha20poly1305 = "0.11"
 hkdf = "0.13"
 sha2 = "0.11"
+# OS entropy for tokens / host keys / port picking — getrandom works on
+# every target (Windows: BCryptGenRandom), unlike a /dev/urandom read.
+# 0.3.4 is already in the lock graph via rand_core, so this adds no new
+# crates.
+getrandom = "0.3"
 # TUI when attached to a terminal (pure Rust, musl-static friendly for the
 # distroless image); without a TTY the server falls back to plain log lines
 ratatui = "0.30"
