@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end smoke test for a LANdir host, run in CI on ubuntu + macOS.
+"""End-to-end smoke test for a LANdir host, run in CI on ubuntu + macOS + Windows.
 
 Usage: python3 scripts/ci_smoke.py -- <host command...>
        e.g. python3 scripts/ci_smoke.py -- python3 landir.py
@@ -18,12 +18,13 @@ line from its stdout, then verifies over real sockets against
 Exits 0 only if every check passes. Stdlib only, Python 3.7+.
 """
 import json
+import queue
 import re
-import select
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 
@@ -32,16 +33,28 @@ FNAME = "smoke.txt"
 
 
 def host_url(proc, timeout=20):
-    """Read host stdout until the `Open <url>` line; return (host, port)."""
+    """Read host stdout until the `Open <url>` line; return (host, port).
+
+    A daemon reader thread feeds a queue and the main thread waits with
+    queue.get(timeout=...): select() only supports sockets on Windows,
+    not pipes, so it cannot be used to wait on the child's stdout there.
+    """
+    lines = queue.Queue()
+
+    def _pump():
+        for line in proc.stdout:
+            lines.put(line)
+        lines.put(None)  # EOF sentinel: host exited
+
+    threading.Thread(target=_pump, daemon=True).start()
     deadline = time.time() + timeout
     while time.time() < deadline:
-        ready, _, _ = select.select([proc.stdout], [], [],
-                                    max(0.0, deadline - time.time()))
-        if not ready:
-            break
-        line = proc.stdout.readline()
-        if not line:  # host exited
-            break
+        try:
+            line = lines.get(timeout=max(0.0, deadline - time.time()))
+        except queue.Empty:
+            break  # deadline hit
+        if line is None:
+            break  # host exited
         m = re.match(r"Open (\S+)", line)
         if m:
             url = m.group(1)

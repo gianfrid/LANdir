@@ -20,8 +20,8 @@ import http.client
 import importlib.util
 import json
 import os
+import queue
 import re
-import select
 import socket
 import subprocess
 import sys
@@ -368,8 +368,9 @@ class CursesDefaultColorsTests(unittest.TestCase):
 class SafeNameTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.fds = load_server(["--dir", "/tmp"])
+        # a real temp dir, not a literal "/tmp" — there is no /tmp on Windows
         cls.tmp = tempfile.TemporaryDirectory()
+        cls.fds = load_server(["--dir", cls.tmp.name])
         cls.fds.UPLOAD_DIR = cls.tmp.name
 
     @classmethod
@@ -854,18 +855,31 @@ class SecretServerTests(ServerTestBase):
 
 def _capture_startup(proc, timeout=30):
     """Read the child's merged stdout/stderr until EOF, the QR marker, or
-    the deadline. Deadline-aware (select on the raw fd): a blocking
+    the deadline. Deadline-aware: a daemon reader thread feeds a queue and
+    the main thread waits with queue.get(timeout=...) — select() only
+    supports sockets on Windows (pipes raise OSError), and a blocking
     readline under a short deadline truncated the capture on slow CI
     runners (macOS), where the first line arrived near the deadline."""
+    chunks = queue.Queue()
+
+    def _pump():
+        fd = proc.stdout.fileno()
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.put(chunk)
+        chunks.put(None)  # EOF sentinel: child exited
+
+    threading.Thread(target=_pump, daemon=True).start()
     out = b""
     deadline = time.time() + timeout
-    fd = proc.stdout.fileno()
     while time.time() < deadline:
-        ready, _, _ = select.select([fd], [], [], max(0.0, deadline - time.time()))
-        if not ready:
+        try:
+            chunk = chunks.get(timeout=max(0.0, deadline - time.time()))
+        except queue.Empty:
             break  # deadline hit
-        chunk = os.read(fd, 65536)
-        if not chunk:
+        if chunk is None:
             break  # EOF: child exited
         out += chunk
         text = out.decode(errors="replace")
