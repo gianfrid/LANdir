@@ -125,7 +125,8 @@ class DirectoryFileSink implements FileSink {
     await for (final entity in dir.list()) {
       final stat = await entity.stat();
       entries.add(FileEntry(
-        name: entity.path.split('/').last,
+        // native paths are '\'-separated on Windows
+        name: entity.path.split(RegExp(r'[/\\]')).last,
         size: entity is File ? stat.size : 0,
         isDir: entity is Directory,
         mtime: stat.modified,

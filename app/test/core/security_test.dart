@@ -75,6 +75,12 @@ void main() {
         expect(safeName(raw, tmpDir), raw, reason: 'input $raw');
       }
     });
+
+    test('names capped at 255 chars (per-component FS limit)', () {
+      expect(safeName('a' * 255, tmpDir), 'a' * 255);
+      expect(safeName('a' * 300, tmpDir), 'a' * 255);
+      expect(safePathComponent('b' * 300), 'b' * 255);
+    });
   });
 
   group('downloadLookup golden vectors', () {

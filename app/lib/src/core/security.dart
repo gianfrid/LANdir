@@ -40,9 +40,10 @@ String percentDecode(String s) {
   return utf8.decode(out, allowMalformed: true);
 }
 
-/// os.path.basename after backslash normalization (POSIX split on '/').
+/// basename for both wire paths ('/'-separated) and native paths
+/// ('\'-separated on Windows).
 String _basename(String path) {
-  final parts = path.split('/');
+  final parts = path.split(RegExp(r'[/\\]'));
   return parts.isEmpty ? '' : parts.last;
 }
 
@@ -202,6 +203,10 @@ String safeName(String name, String uploadDir) {
   // Iterate by rune so supplementary-plane chars (emoji etc.) count as
   // one character, matching Python's per-code-point regex behavior.
   n = _replaceDisallowed(n);
+  // Cap at 255 chars — the per-component limit on NTFS/ext4/APFS (the
+  // whitelist is ASCII, so chars == bytes); applied on every platform
+  // so stored names stay portable (SPEC.md rule 1)
+  if (n.length > 255) n = n.substring(0, 255);
   // Reject Win32-forbidden names (reserved devices, trailing dot)
   if (_win32Unsafe(n)) n = '';
   if (n.isEmpty || n.replaceAll('.', '').isEmpty) {
@@ -235,7 +240,8 @@ String safePathComponent(String name, {bool decode = true}) {
   if (n.isEmpty || n.startsWith('.')) return '';
   if (!_allowedFull.hasMatch(n)) return '';
   if (_win32Unsafe(n)) return '';
-  return n;
+  // Cap at 255 chars — the per-component limit on NTFS/ext4/APFS
+  return n.length > 255 ? n.substring(0, 255) : n;
 }
 
 /// Sanitize a relative upload path that may contain directories (folder
@@ -251,6 +257,8 @@ String? sanitizeUploadPath(String raw, String uploadDir) {
     var c = part.replaceAll(_controlChars, '').trim();
     c = c.replaceFirst(RegExp(r'^\.+'), '');
     c = _replaceDisallowed(c);
+    if (c.length > 255) c = c.substring(0, 255); // per-component cap
+    if (_win32Unsafe(c)) return null;
     if (c.isEmpty || c.replaceAll('.', '').isEmpty) return null;
     parts.add(c);
   }

@@ -451,6 +451,13 @@ class SafeNameTests(unittest.TestCase):
         self.assertEqual(self.fds._safe_path_component("a."), "")
         self.assertEqual(self.fds._safe_path_component("cone.md"), "cone.md")
 
+    def test_name_length_capped_at_255(self):
+        # per-component limit on NTFS/ext4/APFS; whitelist is ASCII so
+        # chars == bytes. Applied on every platform (windows-9)
+        self.assertEqual(self.fds.safe_name("a" * 255), "a" * 255)
+        self.assertEqual(self.fds.safe_name("a" * 300), "a" * 255)
+        self.assertEqual(self.fds._safe_path_component("b" * 300), "b" * 255)
+
     def test_force_utf8_stdio_reconfigures_only_on_win32(self):
         fds = self.fds
         calls = []

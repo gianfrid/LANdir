@@ -1142,6 +1142,10 @@ def safe_name(name: str) -> str:
     name = name.lstrip(".") or ""
     # Only keep characters known safe; everything else becomes "_"
     name = re.sub(r"[^A-Za-z0-9._ ()\[\]-]", "_", name)
+    # Cap at 255 chars — the per-component limit on NTFS/ext4/APFS (the
+    # whitelist is ASCII, so chars == bytes); applied on every platform
+    # so stored names stay portable (SPEC.md rule 1)
+    name = name[:255]
     # Reject Win32-forbidden names (reserved devices, trailing dot)
     if _win32_unsafe(name):
         name = ""
@@ -1267,7 +1271,8 @@ def _safe_path_component(name: str, decode: bool = True) -> str:
         return ""
     if _win32_unsafe(name):
         return ""
-    return name
+    # Cap at 255 chars — the per-component limit on NTFS/ext4/APFS
+    return name[:255]
 
 
 def download_lookup(raw: str, decode: bool = True):

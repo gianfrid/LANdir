@@ -98,6 +98,10 @@ pub fn safe_name(raw: &str, upload_real: &Path) -> Option<String> {
         .chars()
         .map(|c| if is_whitelisted(c) { c } else { '_' })
         .collect();
+    // Cap at 255 chars — the per-component limit on NTFS/ext4/APFS (the
+    // whitelist is ASCII, so chars == bytes); applied on every platform
+    // so stored names stay portable (SPEC.md rule 1)
+    let name: String = name.chars().take(255).collect();
     // Reject Win32-forbidden names (reserved devices, trailing dot)
     let name = if win32_unsafe(&name) { String::new() } else { name };
     let name = if name.is_empty() || name.trim_matches('.').is_empty() {
@@ -261,7 +265,8 @@ fn component_impl(raw: &str, decode_url: bool) -> Option<String> {
     if win32_unsafe(&name) {
         return None;
     }
-    Some(name.to_string())
+    // Cap at 255 chars — the per-component limit on NTFS/ext4/APFS
+    Some(name.chars().take(255).collect())
 }
 
 /// Resolve a client-requested file name to a path inside the uploads dir.
@@ -391,6 +396,16 @@ mod tests {
         for raw in ["CON", "con.txt", "foo.", "sub/COM1"] {
             assert!(download_lookup(raw, &d, &real).is_none(), "raw={raw}");
         }
+    }
+
+    #[test]
+    fn name_length_capped_at_255() {
+        // per-component limit on NTFS/ext4/APFS; whitelist is ASCII so
+        // chars == bytes. Applied on every platform (windows-9)
+        let (_d, real) = tmp_uploads("cap");
+        assert_eq!(safe_name(&"a".repeat(255), &real).unwrap(), "a".repeat(255));
+        assert_eq!(safe_name(&"a".repeat(300), &real).unwrap(), "a".repeat(255));
+        assert_eq!(component_impl(&"b".repeat(300), true).unwrap(), "b".repeat(255));
     }
 
     #[test]

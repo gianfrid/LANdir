@@ -53,7 +53,9 @@ Future<List<TreeEntry>> listFolderTree(Uri treeUri) async {
   await for (final entity
       in root.list(recursive: true, followLinks: false)) {
     if (entity is File) {
-      final rel = entity.path.substring(root.path.length + 1);
+      // native paths are '\'-separated on Windows; wire paths use '/'
+      final rel =
+          entity.path.substring(root.path.length + 1).replaceAll('\\', '/');
       entries.add(TreeEntry(rel, entity.lengthSync()));
     }
   }
