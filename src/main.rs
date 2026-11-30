@@ -546,7 +546,10 @@ mod tests {
     #[tokio::test]
     async fn busy_port_fails_when_an_advertised_url_is_set() {
         // Occupy a port, then require it: the error must name the port.
-        let held = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        // Hold 0.0.0.0 — the address bind_available binds: on macOS/BSD a
+        // wildcard bind coexists with a specific-IP bind, so holding
+        // 127.0.0.1 would not create a conflict there (it does on Linux).
+        let held = tokio::net::TcpListener::bind(("0.0.0.0", 0)).await.unwrap();
         let port = held.local_addr().unwrap().port();
         let err = bind_available(Some(port), OnBusy::Fail).await.unwrap_err();
         assert!(err.contains(&format!("cannot listen on port {port}")), "{err}");
@@ -554,7 +557,8 @@ mod tests {
 
     #[tokio::test]
     async fn busy_port_falls_back_without_an_advertised_url() {
-        let held = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        // Same wildcard hold as above: portable across Linux and macOS.
+        let held = tokio::net::TcpListener::bind(("0.0.0.0", 0)).await.unwrap();
         let port = held.local_addr().unwrap().port();
         let listener = bind_available(Some(port), OnBusy::Fallback)
             .await
