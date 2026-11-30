@@ -11,10 +11,6 @@ version-pinned image tag, a Windows exe artifact, a macOS dmg artifact,
 aligned version strings, and release notes. `release.yml` has never run
 (no `v*` tag exists yet), so the first tag is a live-fire run.
 
-- **release-1** — Align version strings to 0.1.0: `app/pubspec.yaml`
-  `1.0.0-alpha+1` → `0.1.0+1` (`Cargo.toml` is already `0.1.0`;
-  `landir.py` stays versionless — single-file by design, the tag is its
-  version). Bump pubspec build number to `+1`.
 - **release-2** — Version-pinned container images on `v*` tags, arm64
   included: add an image job to `release.yml` that builds the
   `Containerfile` for **amd64 and arm64** (buildx + qemu, as
