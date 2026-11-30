@@ -1,5 +1,9 @@
 # LANdir
 
+[![CI](https://github.com/gianfrid/LANdir/actions/workflows/ci.yml/badge.svg)](https://github.com/gianfrid/LANdir/actions/workflows/ci.yml)
+[![macOS (weekly)](https://github.com/gianfrid/LANdir/actions/workflows/macos.yml/badge.svg)](https://github.com/gianfrid/LANdir/actions/workflows/macos.yml)
+[![Rolling](https://github.com/gianfrid/LANdir/actions/workflows/rolling.yml/badge.svg)](https://github.com/gianfrid/LANdir/actions/workflows/rolling.yml)
+
 LANdir turns any device into a shared network directory. One device hosts a
 small HTTP server; every other device on the same network can then drop files
 onto it — from a plain web browser, no app install required — and download
@@ -46,8 +50,11 @@ python3 landir.py [--port PORT] [--dir UPLOADS_DIR] [--insecure | --encrypt]
 
 Both CLI hosts run on Linux, macOS, and Windows; CI runs each test suite
 plus an end-to-end socket smoke of both hosts (`scripts/ci_smoke.py`) on
-`ubuntu-latest`, `macos-latest`, and `windows-latest` on every push, so a
-platform regression fails the build. (The container image below is
+`ubuntu-latest` and `windows-latest` on every push, so a platform
+regression fails the build; the same macOS legs run in a weekly scheduled
+workflow (`.github/workflows/macos.yml`, also manually dispatchable), so
+scarce macos-latest runners cannot delay the per-push pipeline. (The
+container image below is
 Linux-only. On Windows there is no stdlib `curses`, so the server runs in
 plain log mode; the QR/stdout output is forced to UTF-8 there.)
 
