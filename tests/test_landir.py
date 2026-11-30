@@ -29,6 +29,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       "..", "landir.py")
@@ -1217,6 +1218,216 @@ class ActivityTrackingTests(ServerTestBase):
         # the client is not misreported: no "No file saved" 400 was sent
         self.assertFalse(any("No file saved" in e for e in self._events()),
                          self._events())
+
+
+def _staging_only(real, make_exc, calls=None):
+    """Wrap an os function: raise make_exc() only for staged temp files.
+
+    Everything else (the test's own tempdir work, other files) delegates to
+    the real function, so patching the global os module stays scoped.
+    """
+    def fake(src, *args, **kwargs):
+        if os.path.basename(str(src)).startswith(".landir_tmp_"):
+            if calls is not None:
+                calls.append(src)
+            raise make_exc()
+        return real(src, *args, **kwargs)
+    return fake
+
+
+def _fail_then_ok(real, make_exc, fails):
+    """Wrap an os function: fail the first `fails` staged calls, then work."""
+    remaining = [fails]
+    def fake(src, *args, **kwargs):
+        if remaining[0] and os.path.basename(str(src)).startswith(".landir_tmp_"):
+            remaining[0] -= 1
+            raise make_exc()
+        return real(src, *args, **kwargs)
+    return fake
+
+
+class SaveRaceTests(unittest.TestCase):
+    """save-race-1: transient Win32 locks on the save path are retried and
+    never misreported; only a name collision re-rolls. Deterministic: the
+    OS failures are injected, and retry delays are patched to zero."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fds = load_server(["--insecure"])
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.fds.UPLOAD_DIR = self.tmp.name
+        self.delays = unittest.mock.patch.object(
+            self.fds, "_TEMP_RETRY_DELAYS", (0, 0))
+        self.delays.start()
+
+    def tearDown(self):
+        self.delays.stop()
+        self.tmp.cleanup()
+
+    def listing(self):
+        return sorted(os.listdir(self.tmp.name))
+
+    def visible(self):
+        return [n for n in self.listing() if not n.startswith(".")]
+
+    def read(self, name):
+        with open(os.path.join(self.tmp.name, name), "rb") as fh:
+            return fh.read()
+
+    def test_clean_save_leaves_no_temp_behind(self):
+        self.assertEqual(self.fds.save_unique("clean.bin", b"abc"), "clean.bin")
+        self.assertEqual(self.listing(), ["clean.bin"])
+        self.assertEqual(self.read("clean.bin"), b"abc")
+
+    def test_post_publish_unlink_locked_still_saved(self):
+        # regression: a PermissionError on the staged file after a successful
+        # publish used to escape save_unique as a 500
+        real = self.fds.os.unlink
+        fake = _staging_only(real, lambda: PermissionError(13, "locked"))
+        with unittest.mock.patch.object(self.fds.os, "unlink", fake):
+            name = self.fds.save_unique("doc.bin", b"payload")
+        self.assertEqual(name, "doc.bin")
+        self.assertEqual(self.read("doc.bin"), b"payload")
+        self.assertEqual(self.visible(), ["doc.bin"])
+        # the locked staging name is left behind, hidden from listings
+        self.assertEqual(len(self.listing()), 2)
+
+    def test_drop_temp_retries_then_gives_up_quietly(self):
+        calls = []
+        real = self.fds.os.unlink
+        fake = _staging_only(real, lambda: PermissionError(13, "locked"), calls)
+        with unittest.mock.patch.object(self.fds, "_TEMP_RETRY_DELAYS", (0, 0)), \
+                unittest.mock.patch.object(self.fds.os, "unlink", fake):
+            self.fds._drop_temp(os.path.join(self.tmp.name, ".landir_tmp_x_1"))
+        self.assertEqual(len(calls), 3)  # 1 attempt + 2 retries, then stop
+
+    def test_drop_temp_recovers_after_transient_lock(self):
+        real = self.fds.os.unlink
+        fake = _fail_then_ok(real, lambda: PermissionError(13, "locked"), 1)
+        path = os.path.join(self.tmp.name, ".landir_tmp_y_1")
+        open(path, "wb").close()
+        with unittest.mock.patch.object(self.fds.os, "unlink", fake):
+            self.fds._drop_temp(path)
+        self.assertFalse(os.path.exists(path))
+
+    def test_publish_error_drops_staging_and_raises(self):
+        # a publish that fails outright claims no name: the staged temp is
+        # dropped and the error goes to the caller (500), not swallowed
+        def boom(tmp, target):
+            raise PermissionError(13, "locked")
+        with unittest.mock.patch.object(self.fds, "_publish", boom):
+            with self.assertRaises(PermissionError):
+                self.fds.save_unique("p.bin", b"x")
+        self.assertEqual(self.listing(), [])
+
+    def test_stage_write_error_not_masked_by_cleanup(self):
+        # the original disk-full error must propagate, not the unlink error
+        class FullDisk:
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def write(self, data):
+                raise OSError(28, "No space left on device")
+
+        def fdopen(fd, mode):
+            os.close(fd)
+            return FullDisk()
+
+        real = self.fds.os.unlink
+        fake = _staging_only(real, lambda: PermissionError(13, "locked"))
+        with unittest.mock.patch.object(self.fds.os, "fdopen", fdopen), \
+                unittest.mock.patch.object(self.fds.os, "unlink", fake):
+            with self.assertRaises(OSError) as cm:
+                self.fds._stage_temp(b"data")
+        self.assertEqual(cm.exception.errno, 28)
+
+    def test_fallback_rename_name_taken_rerolls(self):
+        # no hardlinks (e.g. vfat), and the target appears in the window
+        # between the exists() check and the rename: re-roll, not a 500
+        tmp = self.fds._stage_temp(b"x")
+        target = os.path.join(self.tmp.name, "taken.bin")
+        link = _staging_only(self.fds.os.link, lambda: OSError(18, "EXDEV"))
+        rename = _staging_only(self.fds.os.rename,
+                               lambda: FileExistsError(17, "exists"))
+        with unittest.mock.patch.object(self.fds.os, "link", link), \
+                unittest.mock.patch.object(self.fds.os, "rename", rename):
+            self.assertFalse(self.fds._publish(tmp, target))
+        self.assertFalse(os.path.exists(target))
+        self.fds._drop_temp(tmp)
+
+    def test_fallback_rename_locked_retries_then_raises(self):
+        # a lock that never clears: nothing published, so it is a real
+        # server-side failure (500), and the attempts are bounded
+        tmp = self.fds._stage_temp(b"x")
+        target = os.path.join(self.tmp.name, "locked.bin")
+        calls = []
+        link = _staging_only(self.fds.os.link, lambda: OSError(18, "EXDEV"))
+        rename = _staging_only(self.fds.os.rename,
+                               lambda: PermissionError(13, "locked"), calls)
+        with unittest.mock.patch.object(self.fds.os, "link", link), \
+                unittest.mock.patch.object(self.fds.os, "rename", rename):
+            with self.assertRaises(PermissionError):
+                self.fds._publish(tmp, target)
+        self.assertEqual(len(calls), 3)
+        self.assertFalse(os.path.exists(target))
+        self.fds._drop_temp(tmp)
+
+    def test_fallback_rename_transient_lock_then_published(self):
+        tmp = self.fds._stage_temp(b"fallback")
+        target = os.path.join(self.tmp.name, "ok.bin")
+        link = _staging_only(self.fds.os.link, lambda: OSError(18, "EXDEV"))
+        rename = _fail_then_ok(self.fds.os.rename,
+                               lambda: PermissionError(13, "locked"), 1)
+        with unittest.mock.patch.object(self.fds.os, "link", link), \
+                unittest.mock.patch.object(self.fds.os, "rename", rename):
+            self.assertTrue(self.fds._publish(tmp, target))
+        self.assertEqual(self.read("ok.bin"), b"fallback")
+
+
+class SaveFailureStatusTests(ServerTestBase):
+    """A save that cannot publish because of a persistent lock answers 500
+    with an event, never a 400 'No file saved' (SPEC rule 4)."""
+    secret = ("--insecure",)
+
+    def setUp(self):
+        self.patches = [
+            unittest.mock.patch.object(self.fds, "_TEMP_RETRY_DELAYS", ()),
+            unittest.mock.patch.object(
+                self.fds.os, "link",
+                _staging_only(os.link, lambda: OSError(18, "EXDEV"))),
+            unittest.mock.patch.object(
+                self.fds.os, "rename",
+                _staging_only(os.rename, lambda: PermissionError(13, "locked"))),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+
+    def test_persistent_lock_is_500_with_event(self):
+        body, ctype = multipart("locked.txt", b"x")
+        resp = self.post_upload("/upload", body, ctype)
+        self.assertEqual(resp.status, 500)
+        resp.read()
+        self._wait_for_event("save failed for 'locked.txt'")
+        self.assertFalse(any("No file saved" in e for e in self._events()))
+        self.assertNotIn("locked.txt", self.saved_files())
+
+    def _events(self):
+        return [t for _, t in self.fds.ACTIVITY.events()]
+
+    def _wait_for_event(self, needle):
+        deadline = time.time() + 2
+        while time.time() < deadline:
+            if any(needle in e for e in self._events()):
+                return
+            time.sleep(0.02)
+        self.fail(f"event {needle!r} not recorded: {self._events()}")
 
 
 class ClassifyRequestTests(unittest.TestCase):

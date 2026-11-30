@@ -1175,6 +1175,33 @@ def safe_name(name: str) -> str:
     return os.path.basename(path)
 
 
+# Short bounded retries for Win32 sharing violations (AV scanner / indexer
+# briefly holding a staged file, or a rename racing a handle). Tests patch
+# this to zero delays so they stay fast and deterministic.
+_TEMP_RETRY_DELAYS = (0.01, 0.02, 0.05)
+
+
+def _drop_temp(path: str):
+    """Best-effort removal of a staged temp file. Never raises.
+
+    The temp name is dot-prefixed, so a leftover is never listed or served,
+    and the upload's outcome is already decided: a cleanup failure must
+    never fail a request or mask the error that is propagating.
+    """
+    for delay in (*_TEMP_RETRY_DELAYS, None):
+        try:
+            os.unlink(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as e:
+            if delay is None:
+                emit_event(f"could not remove staged temp "
+                           f"{os.path.basename(path)!r}: {e!r}")
+                return
+            time.sleep(delay)
+
+
 def _stage_temp(data: bytes) -> str:
     """Write an upload body to a unique hidden temp file inside UPLOAD_DIR.
 
@@ -1194,9 +1221,28 @@ def _stage_temp(data: bytes) -> str:
             with os.fdopen(fd, "wb") as fh:
                 fh.write(data)
         except OSError:
-            os.unlink(tmp)
+            _drop_temp(tmp)  # best-effort: the original error propagates
             raise
         return tmp
+
+
+def _rename_into_place(tmp: str, target: str) -> bool:
+    """Checked-rename fallback. True if published, False if name taken.
+
+    Only FileExistsError means "name taken" (re-roll). A PermissionError is
+    a transient lock (Win32 sharing violation): retry briefly, then raise,
+    so the request fails as a server-side 500 instead of re-rolling.
+    """
+    for delay in (*_TEMP_RETRY_DELAYS, None):
+        try:
+            os.rename(tmp, target)
+            return True
+        except FileExistsError:
+            return False
+        except PermissionError:
+            if delay is None:
+                raise
+            time.sleep(delay)
 
 
 def _publish(tmp: str, target: str) -> bool:
@@ -1217,8 +1263,7 @@ def _publish(tmp: str, target: str) -> bool:
         # the suffix re-roll in save_unique still guarantees uniqueness.
         if os.path.exists(target):
             return False
-        os.rename(tmp, target)
-        return True
+        return _rename_into_place(tmp, target)
 
 
 def save_unique(name: str, data: bytes):
@@ -1233,10 +1278,14 @@ def save_unique(name: str, data: bytes):
     """
     for _ in range(100):
         tmp = _stage_temp(data)
-        if _publish(tmp, os.path.join(UPLOAD_DIR, name)):
-            os.unlink(tmp)  # data lives under the published name now
+        try:
+            published = _publish(tmp, os.path.join(UPLOAD_DIR, name))
+        except OSError:
+            _drop_temp(tmp)  # no name claimed: the failure is the caller's
+            raise
+        _drop_temp(tmp)  # published: data lives under the name now; else restage
+        if published:
             return name
-        os.unlink(tmp)  # name claimed: restage under a fresh suffix
         stem, ext = os.path.splitext(name)
         name = f"{stem}_{datetime.now():%Y%m%d_%H%M%S_%f}{ext}"
     return None

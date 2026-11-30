@@ -10,7 +10,17 @@
 //! - names that resolve to an existing file get a timestamp suffix
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Short bounded retries for Win32 sharing violations (AV scanner / indexer
+/// briefly holding a staged file). Mirrors landir.py's `_TEMP_RETRY_DELAYS`.
+const TEMP_RETRY_DELAYS: &[Duration] = &[
+    Duration::from_millis(10),
+    Duration::from_millis(20),
+    Duration::from_millis(50),
+];
 
 fn is_ctrl(c: char) -> bool {
     ('\u{0}'..='\u{1f}').contains(&c) || c == '\u{7f}'
@@ -171,7 +181,11 @@ fn stage_temp(upload_dir: &Path, data: &[u8]) -> std::io::Result<PathBuf> {
         ));
         match fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
             Ok(mut f) => {
-                std::io::Write::write_all(&mut f, data)?;
+                if let Err(e) = std::io::Write::write_all(&mut f, data) {
+                    // best-effort: the original write error is what we return
+                    let _ = drop_temp(&tmp);
+                    return Err(e);
+                }
                 return Ok(tmp);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -186,21 +200,80 @@ fn stage_temp(upload_dir: &Path, data: &[u8]) -> std::io::Result<PathBuf> {
 /// name is already taken. `hard_link` is the atomic publication step: it
 /// fails with AlreadyExists instead of overwriting (SPEC rule 4), so a
 /// concurrent same-name upload can never clobber an existing file.
-fn publish(tmp: &Path, target: &Path) -> bool {
+fn publish(tmp: &Path, target: &Path) -> std::io::Result<bool> {
+    publish_with(tmp, target, TEMP_RETRY_DELAYS)
+}
+
+fn publish_with(tmp: &Path, target: &Path, delays: &[Duration]) -> std::io::Result<bool> {
     match fs::hard_link(tmp, target) {
-        Ok(()) => true,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(_) => {
             // Filesystem without hardlink support (e.g. vfat/exfat): fall
             // back to a checked rename. The exists() race window is
             // microscopic and the suffix re-roll in save_unique still
             // guarantees uniqueness.
             if target.exists() {
-                false
+                Ok(false)
             } else {
-                fs::rename(tmp, target).is_ok()
+                rename_into_place_with(tmp, target, delays)
             }
         }
+    }
+}
+
+/// Checked-rename fallback. Ok(true) if published, Ok(false) if the name
+/// is taken. Only AlreadyExists means "name taken" (re-roll); a
+/// PermissionDenied is a transient lock (Win32 sharing violation): retried
+/// briefly, then returned as Err so the request fails as a 500.
+fn rename_into_place_with(tmp: &Path, target: &Path, delays: &[Duration]) -> std::io::Result<bool> {
+    let result = retry_on(delays, |e| e.kind() == ErrorKind::PermissionDenied, || {
+        fs::rename(tmp, target)
+    });
+    rename_outcome(result)
+}
+
+/// Map a rename result to the publish outcome (pure, unit-tested).
+fn rename_outcome(result: std::io::Result<()>) -> std::io::Result<bool> {
+    match result {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Run `op`, retrying errors that `retryable` accepts, sleeping through
+/// `delays` in turn. Gives up (returning the last error) when the delays
+/// are exhausted or the error is not retryable.
+fn retry_on<T>(
+    delays: &[Duration],
+    retryable: impl Fn(&std::io::Error) -> bool,
+    mut op: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let mut attempt = 0;
+    loop {
+        match op() {
+            Err(e) if retryable(&e) && attempt < delays.len() => {
+                std::thread::sleep(delays[attempt]);
+                attempt += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// Best-effort removal of a staged temp file. A file that is already gone
+/// counts as removed. Errors are returned for the caller to ignore: a
+/// leftover dot-prefixed temp is never listed or served, and cleanup must
+/// never fail a request or mask the error that is propagating.
+fn drop_temp(path: &Path) -> std::io::Result<()> {
+    drop_temp_with(path, TEMP_RETRY_DELAYS)
+}
+
+fn drop_temp_with(path: &Path, delays: &[Duration]) -> std::io::Result<()> {
+    match retry_on(delays, |e| e.kind() != ErrorKind::NotFound, || fs::remove_file(path)) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        other => other,
     }
 }
 
@@ -219,12 +292,13 @@ pub fn save_unique(
     let mut name = name.to_string();
     for _ in 0..100 {
         let tmp = stage_temp(upload_dir, data)?;
-        if publish(&tmp, &upload_dir.join(&name)) {
-            // drop the staging name; the data lives under the published one
-            let _ = fs::remove_file(&tmp);
+        let published = publish(&tmp, &upload_dir.join(&name));
+        // best-effort: the staging name is dropped either way; the data
+        // lives under the published name, or is restaged below
+        let _ = drop_temp(&tmp);
+        if published? {
             return Ok(Some(name));
         }
-        let _ = fs::remove_file(&tmp); // consumed by rename, or restaged
         name = collision_bump(&name);
     }
     Ok(None)
@@ -460,6 +534,109 @@ mod tests {
         assert!(!d.join(&second).exists());
         assert!(d.join("exists.txt").exists());
         assert!(d.join(&first).exists());
+    }
+
+    #[test]
+    fn save_unique_clean_save_leaves_no_temp() {
+        let (d, real) = tmp_uploads("clean");
+        let name = save_unique("clean.bin", b"abc", &real).unwrap();
+        assert_eq!(name.as_deref(), Some("clean.bin"));
+        let mut names: Vec<_> = fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["clean.bin".to_string()]);
+        assert_eq!(fs::read(d.join("clean.bin")).unwrap(), b"abc");
+    }
+
+    #[test]
+    fn save_unique_same_name_rerolls_and_keeps_both() {
+        let (d, real) = tmp_uploads("reroll");
+        let a = save_unique("doc.bin", b"one", &real).unwrap().unwrap();
+        let b = save_unique("doc.bin", b"two", &real).unwrap().unwrap();
+        assert_ne!(a, b);
+        assert_eq!(fs::read(d.join(&a)).unwrap(), b"one");
+        assert_eq!(fs::read(d.join(&b)).unwrap(), b"two");
+    }
+
+    #[test]
+    fn publish_with_existing_target_is_name_taken() {
+        // hard_link fails AlreadyExists -> Ok(false): re-roll, not an error
+        let (d, real) = tmp_uploads("taken");
+        fs::write(d.join("t.bin"), b"old").unwrap();
+        let tmp = stage_temp(&real, b"new").unwrap();
+        assert!(!publish_with(&tmp, &real.join("t.bin"), &[]).unwrap());
+        assert_eq!(fs::read(d.join("t.bin")).unwrap(), b"old");
+        drop_temp_with(&tmp, &[]).unwrap();
+    }
+
+    #[test]
+    fn rename_outcome_maps_kinds() {
+        assert!(rename_outcome(Ok(())).unwrap());
+        assert!(!rename_outcome(Err(std::io::Error::from(ErrorKind::AlreadyExists))).unwrap());
+        // a lock is a real failure, never a silent re-roll
+        assert_eq!(
+            rename_outcome(Err(std::io::Error::from(ErrorKind::PermissionDenied)))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied
+        );
+    }
+
+    #[test]
+    fn retry_on_bounded_for_persistent_lock() {
+        let mut calls = 0;
+        let r: std::io::Result<()> = retry_on(
+            &[Duration::ZERO, Duration::ZERO],
+            |e| e.kind() == ErrorKind::PermissionDenied,
+            || {
+                calls += 1;
+                Err(std::io::Error::from(ErrorKind::PermissionDenied))
+            },
+        );
+        assert_eq!(r.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert_eq!(calls, 3); // 1 attempt + 2 retries, then stop
+    }
+
+    #[test]
+    fn retry_on_recovers_after_transient_lock() {
+        let mut calls = 0;
+        let r = retry_on(
+            &[Duration::ZERO],
+            |e| e.kind() == ErrorKind::PermissionDenied,
+            || {
+                calls += 1;
+                if calls == 1 {
+                    Err(std::io::Error::from(ErrorKind::PermissionDenied))
+                } else {
+                    Ok(7)
+                }
+            },
+        );
+        assert_eq!(r.unwrap(), 7);
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn retry_on_skips_non_retryable() {
+        let mut calls = 0;
+        let r: std::io::Result<()> = retry_on(
+            &[Duration::ZERO, Duration::ZERO],
+            |e| e.kind() == ErrorKind::PermissionDenied,
+            || {
+                calls += 1;
+                Err(std::io::Error::from(ErrorKind::NotFound))
+            },
+        );
+        assert!(r.is_err());
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn drop_temp_missing_file_is_ok() {
+        let (d, _real) = tmp_uploads("gone");
+        assert!(drop_temp_with(&d.join(".landir_tmp_none"), &[]).is_ok());
     }
 
     #[cfg(unix)]
