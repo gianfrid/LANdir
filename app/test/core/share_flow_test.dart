@@ -48,7 +48,7 @@ void main() {
 
   /// Names present in the server's upload directory.
   List<String> uploaded() =>
-      Directory(tmpDir).listSync().map((e) => e.path.split('/').last).toList();
+      Directory(tmpDir).listSync().map((e) => e.path.split(RegExp(r'[/\\]')).last).toList();
 
   test('share with no server selected is held as pending', () async {
     final controller = container.read(clientControllerProvider.notifier);

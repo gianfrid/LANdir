@@ -105,8 +105,8 @@ void main() {
         sink, sink.rootDir, [LocalFile('../../evil.sh', Uint8List.fromList([9]))]);
     // safeName reduces to a bare, whitelisted basename inside the root.
     expect(result.ok, 1);
-    expect(Directory(sink.rootDir).listSync().single.path,
-        '${sink.rootDir}/evil.sh');
+    final p = Directory(sink.rootDir).listSync().single.path;
+    expect(p.split(RegExp(r'[/\\]')).last, 'evil.sh');
     expect(File('/evil.sh').existsSync(), isFalse);
   });
 

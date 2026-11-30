@@ -195,7 +195,7 @@ void main() {
       final entries = Directory(tmpDir)
           .listSync()
           .whereType<File>()
-          .map((f) => f.path.split('/').last)
+          .map((f) => f.path.split(RegExp(r'[/\\]')).last)
           .where((n) => n.startsWith('dup_'))
           .toList();
       expect(entries.length, 1, reason: 'expected one timestamp-suffixed dup file');
@@ -228,7 +228,7 @@ void main() {
       final names = Directory(storeDir)
           .listSync()
           .whereType<File>()
-          .map((f) => f.path.split('/').last)
+          .map((f) => f.path.split(RegExp(r'[/\\]')).last)
           .toList();
       expect(names, contains('myphoto.jpg'));
       expect(names, contains('myphoto (1).jpg'));
@@ -292,7 +292,7 @@ void main() {
       // must have been stripped (no header injection possible).
       final saved = Directory(tmpDir).listSync().whereType<File>().toList();
       for (final f in saved) {
-        final name = f.path.split('/').last;
+        final name = f.path.split(RegExp(r'[/\\]')).last;
         expect(name, isNot(contains('\r')));
         expect(name, isNot(contains('\n')));
       }
