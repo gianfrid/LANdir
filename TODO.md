@@ -35,11 +35,14 @@ with a test, then Rust (and the Dart core) with an equivalent test.
   cannot be created on Win32 (device attach / silent strip, which would
   corrupt listings). Apply on every platform so stored names stay
   portable; invalid names fall back to the generated `file_<ts>` name.
-- **windows-6** — Win32 path canonicalization: make the containment check
-  robust to `\\?\` verbatim prefixes (Rust `starts_with` helper, Dart
-  `_realpath`/`_commonpath` normalization + case-insensitive compare;
-  Python `realpath`/`commonpath` already normcase on Windows) with unit
-  tests on synthetic paths so they run on Linux CI too.
+- **windows-6** — Win32 path handling in the containment check: on
+  Windows `os.path.commonpath` raises `ValueError` ("Paths don't have the
+  same drive") for cross-drive paths instead of returning a mismatch —
+  `_inside_uploads`/`safe_name` must catch it and treat it as "not
+  inside" (CI showed an uncaught 500); also make the check robust to
+  `\\?\` verbatim prefixes (Rust `starts_with` helper, Dart
+  `_realpath`/`_commonpath` normalization + case-insensitive compare).
+  Unit tests on synthetic paths so they run on Linux CI too.
 - **windows-7** — docs + console polish: README/ARCHITECTURE support
   matrix (Windows CLI hosts, `windows-latest` CI coverage), ADR 0004
   key-dir note, and a guarded win32-only VT/ANSI-enable shim (ctypes
