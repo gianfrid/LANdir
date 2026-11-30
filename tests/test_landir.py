@@ -29,7 +29,6 @@ import tempfile
 import threading
 import time
 import unittest
-from http.server import ThreadingHTTPServer
 
 SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       "..", "landir.py")
@@ -476,7 +475,10 @@ class ServerTestBase(unittest.TestCase):
         cls.upload_dir = tempfile.TemporaryDirectory()
         cls.fds = load_server(["--dir", cls.upload_dir.name, *cls.secret])
         cls.fds.Handler.log_message = lambda *a, **k: None  # quiet logs
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), cls.fds.Handler)
+        # the module's own Server: bind-only, no socket.getfqdn() in
+        # server_bind — that reverse lookup can block for minutes on
+        # Windows/macOS CI runners (ci-fix-5/6)
+        cls.server = cls.fds.Server(("127.0.0.1", 0), cls.fds.Handler)
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
