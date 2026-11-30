@@ -52,3 +52,24 @@ aligned version strings, and release notes. `release.yml` has never run
 Each unit gets its own `docs/plans/<date>-release-N.md` before
 implementation (todo-plan-workflow); the entry is removed in the commit
 that completes it.
+
+## Windows flake
+
+`python-windows` CI failed once on run 46505384505 (passed on rerun):
+`test_concurrent_same_name_uploads_never_collide` saw
+`worker 2: status 500` during concurrent same-name uploads. Likely
+suspect: on Win32 `os.link`/`os.unlink` can raise `PermissionError`
+(an `OSError` subclass) when another handle briefly holds the staged
+temp file (AV scan / concurrent reader), which `landir.py` does not
+treat as best-effort — `_publish`'s OSError fallback renames into a
+possibly-taken target, and the post-publish `os.unlink(tmp)` raises
+straight into the 500 handler even though publication succeeded.
+
+- **save-race-1** — Fix the intermittent Win32 500 in the save path:
+  make `_publish` distinguish `PermissionError` (retry/re-roll, no
+  blind rename-into-taken-target) and make the post-publish
+  `os.unlink(tmp)` best-effort (bounded retry, failure logged not
+  raised). Landir.py first with a test, then port to Rust + app per
+  AGENTS.md. Confirm the fix reproduces/disappears on windows-latest
+  (the only environment it shows in).
+
