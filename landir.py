@@ -33,6 +33,7 @@ import secrets
 import shutil
 import sys
 import socket
+import socketserver
 import threading
 import time
 from datetime import datetime
@@ -1727,6 +1728,22 @@ def _run_curses_ui(url):
     curses.wrapper(lambda stdscr: _ui_loop(stdscr, url))
 
 
+class Server(ThreadingHTTPServer):
+    """ThreadingHTTPServer without the reverse-DNS lookup in server_bind.
+
+    http.server.HTTPServer.server_bind calls socket.getfqdn(host), which
+    can block for a long time on macOS (mDNSResponder) before the first
+    startup line is printed. The advertised URL is built from lan_ip(),
+    never from server_name, so the lookup is pure cost here.
+    """
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)  # bind only, no getfqdn
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
+
+
 def main():
     global PLAIN_MODE
     os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -1741,7 +1758,7 @@ def main():
               "instead — the app cannot pair from this QR",
               file=sys.stderr, flush=True)
     url = url_with_key or url
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server = Server(("0.0.0.0", PORT), Handler)
     if sys.stdout.isatty() and _curses_available():
         # Interactive terminal: full-screen UI, server on a background thread.
         PLAIN_MODE = False

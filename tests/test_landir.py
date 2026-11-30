@@ -935,6 +935,29 @@ class StartupEncryptSmokeTest(unittest.TestCase):
                 proc.wait(timeout=5)
 
 
+class ServerBindTests(unittest.TestCase):
+    def test_server_bind_never_does_reverse_dns(self):
+        # HTTPServer.server_bind calls socket.getfqdn(host) — on macOS that
+        # can block for minutes (mDNSResponder) before the first startup
+        # line. landir.py's Server skips it; the advertised URL uses
+        # lan_ip(), never server_name.
+        fds = load_server(["--dir", tempfile.mkdtemp(), "--insecure"])
+        orig = socket.getfqdn
+
+        def boom(*a, **k):
+            raise AssertionError("getfqdn called during server_bind")
+
+        socket.getfqdn = boom
+        try:
+            srv = fds.Server(("127.0.0.1", 0), fds.Handler)
+            try:
+                self.assertEqual(srv.server_name, "127.0.0.1")
+            finally:
+                srv.server_close()
+        finally:
+            socket.getfqdn = orig
+
+
 class ActivityTrackingTests(ServerTestBase):
     secret = ("--insecure",)
 
