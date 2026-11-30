@@ -25,10 +25,12 @@ like the app host in encryption mode (ADR 0003):
 
 - A long-term X25519 **host key** is generated on first run and persisted
   outside `uploads/` (never served): `$LANDIR_KEY_DIR`, else
-  `$XDG_CONFIG_HOME/landir`, else the platform default under `$HOME` —
-  `~/Library/Application Support/landir` on macOS, `~/.config/landir`
-  elsewhere — else a `.landir/` directory next to the uploads dir (the
-  fallback covers containers running without `HOME`). The file is
+  `$XDG_CONFIG_HOME/landir`, else the platform default —
+  `~/Library/Application Support/landir` on macOS, `%APPDATA%\landir`
+  (or `%USERPROFILE%\AppData\Roaming\landir`) on Windows,
+  `~/.config/landir` under `$HOME` elsewhere — else a `.landir/`
+  directory next to the uploads dir (the fallback covers containers
+  running without `HOME`). The file is
   `host_key.bin`, mode 0600, holding the 32-byte seed; a corrupt file is
   regenerated.
 - **No token is generated** (Secret mode is inert): the sealed endpoints

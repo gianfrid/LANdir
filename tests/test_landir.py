@@ -855,6 +855,14 @@ class SecretServerTests(ServerTestBase):
         self.assertEqual(self.get(f"/{other}/fl/s.txt").status, 404)
 
 
+def _mark(msg):
+    # win32-only progress markers: a hung python-windows CI run needs the
+    # log to show which call blocked (docs/plans/2026-11-30-ci-fix-8.md)
+    if sys.platform == "win32":
+        sys.stderr.write(f"[startup] {msg}\n")
+        sys.stderr.flush()
+
+
 def _capture_startup(proc, timeout=30):
     """Read the child's merged stdout/stderr until EOF, the QR marker, or
     the deadline. Deadline-aware: a daemon reader thread feeds a queue and
@@ -900,12 +908,15 @@ class StartupSmokeTest(unittest.TestCase):
         port = s.getsockname()[1]
         s.close()
         with tempfile.TemporaryDirectory() as updir:
+            _mark("popen")
             proc = subprocess.Popen(
                 [sys.executable, SERVER, "--port", str(port),
                  "--dir", updir],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             try:
+                _mark("capture")
                 text = _capture_startup(proc)
+                _mark(f"captured {len(text)}B rc={proc.poll()}: {text[:200]!r}")
                 self.assertIn("▀", text)  # QR rendered
                 self.assertIn("Ctrl+C", text)
                 # the printed URL points at this port and carries a token
@@ -915,9 +926,17 @@ class StartupSmokeTest(unittest.TestCase):
                                    f"(child rc={proc.poll()}): {text[:200]!r}")
                 self.assertRegex(m.group(1), r"^[A-Za-z0-9_-]{22}$")
             finally:
+                _mark("close stdout")
                 proc.stdout.close()
+                _mark("terminate")
                 proc.terminate()
-                proc.wait(timeout=5)
+                _mark("wait")
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                _mark("done")
 
 
 class StartupEncryptSmokeTest(unittest.TestCase):
@@ -929,12 +948,15 @@ class StartupEncryptSmokeTest(unittest.TestCase):
         port = s.getsockname()[1]
         s.close()
         with tempfile.TemporaryDirectory() as updir:
+            _mark("popen")
             proc = subprocess.Popen(
                 [sys.executable, SERVER, "--port", str(port),
                  "--dir", updir, "--encrypt"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             try:
+                _mark("capture")
                 text = _capture_startup(proc)
+                _mark(f"captured {len(text)}B rc={proc.poll()}: {text[:200]!r}")
                 notice = [ln for ln in text.splitlines()
                           if ln.startswith("Encryption mode ON")]
                 self.assertEqual(1, len(notice),
@@ -946,9 +968,17 @@ class StartupEncryptSmokeTest(unittest.TestCase):
                 # the QR/printed URL still carries the host key fragment
                 self.assertRegex(text, rf"Open http://[\d.]+:{port}/#k=")
             finally:
+                _mark("close stdout")
                 proc.stdout.close()
+                _mark("terminate")
                 proc.terminate()
-                proc.wait(timeout=5)
+                _mark("wait")
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                _mark("done")
 
 
 class ServerBindTests(unittest.TestCase):
@@ -1772,11 +1802,13 @@ class Python37GrammarTests(unittest.TestCase):
 
 
 class HostKeyDirTests(unittest.TestCase):
-    """host_key_dir() resolution order, including the macOS default
-    (~/Library/Application Support/landir). Runs on every platform: the
-    darwin branch is exercised by patching sys.platform."""
+    """host_key_dir() resolution order, including the platform defaults
+    (~/Library/Application Support/landir on macOS, %APPDATA%\\landir on
+    Windows). Runs on every platform: the branches are exercised by
+    patching sys.platform."""
 
-    ENV_KEYS = ("LANDIR_KEY_DIR", "XDG_CONFIG_HOME", "HOME")
+    ENV_KEYS = ("LANDIR_KEY_DIR", "XDG_CONFIG_HOME", "HOME",
+                "APPDATA", "USERPROFILE")
 
     @classmethod
     def setUpClass(cls):
@@ -1818,6 +1850,30 @@ class HostKeyDirTests(unittest.TestCase):
         self.assertEqual(
             self._resolve("linux", {"HOME": "/h"}),
             os.path.join("/h", ".config", "landir"))
+
+    def test_windows_default_is_appdata(self):
+        self.assertEqual(
+            self._resolve("win32", {"APPDATA": "C:\\Users\\x\\AppData\\Roaming",
+                                    "USERPROFILE": "C:\\Users\\x"}),
+            os.path.join("C:\\Users\\x\\AppData\\Roaming", "landir"))
+
+    def test_windows_appdata_wins_over_userprofile(self):
+        self.assertEqual(
+            self._resolve("win32", {"APPDATA": "D:\\Roaming",
+                                    "USERPROFILE": "C:\\Users\\x",
+                                    "HOME": "C:\\Users\\x"}),
+            os.path.join("D:\\Roaming", "landir"))
+
+    def test_windows_falls_back_to_userprofile_roaming(self):
+        self.assertEqual(
+            self._resolve("win32", {"USERPROFILE": "C:\\Users\\x"}),
+            os.path.join("C:\\Users\\x", "AppData", "Roaming", "landir"))
+
+    def test_windows_no_env_falls_back_next_to_uploads(self):
+        self.assertEqual(
+            self._resolve("win32", {}),
+            os.path.join(os.path.dirname(self.fds.UPLOAD_DIR) or ".",
+                         ".landir"))
 
     def test_no_home_falls_back_next_to_uploads(self):
         self.assertEqual(

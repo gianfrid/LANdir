@@ -194,21 +194,24 @@ pub fn eph_public_key_of(envelope: &[u8]) -> [u8; 32] {
 // --- Host key persistence ---------------------------------------------------
 // The key lives outside uploads/ (never served) so it survives restarts and
 // app clients can pin it. Location: $LANDIR_KEY_DIR, else
-// $XDG_CONFIG_HOME/landir, else the platform default under $HOME —
-// ~/Library/Application Support/landir on macOS, ~/.config/landir
-// elsewhere — else a .landir/ dir next to the uploads dir (the fallback
-// covers containers running without HOME).
+// $XDG_CONFIG_HOME/landir, else the platform default —
+// ~/Library/Application Support/landir on macOS, %APPDATA%\landir (or
+// %USERPROFILE%\AppData\Roaming\landir) on Windows, ~/.config/landir
+// elsewhere under $HOME — else a .landir/ dir next to the uploads dir
+// (the fallback covers containers running without HOME).
 
 pub const HOST_KEY_FILE: &str = "host_key.bin";
 
-/// Pure resolution logic, split out so tests can exercise both platform
-/// branches on any OS. `is_macos` is `cfg!(target_os = "macos")` at the
-/// single call site.
+/// Pure resolution logic, split out so tests can exercise every platform
+/// branch on any OS. `is_macos`/`is_windows` are `cfg!(target_os = …)` at
+/// the single call site.
 fn choose_key_dir(
     landir_key_dir: Option<String>,
     xdg: Option<String>,
     home: Option<std::ffi::OsString>,
+    appdata: Option<std::ffi::OsString>,
     is_macos: bool,
+    is_windows: bool,
     upload_dir: &Path,
 ) -> PathBuf {
     if let Some(d) = landir_key_dir {
@@ -221,7 +224,18 @@ fn choose_key_dir(
             return Path::new(&x).join("landir");
         }
     }
-    if let Some(h) = home {
+    if is_windows {
+        if let Some(a) = appdata {
+            if !a.is_empty() {
+                return PathBuf::from(&a).join("landir");
+            }
+        }
+        if let Some(h) = home {
+            if !h.is_empty() {
+                return Path::new(&h).join("AppData").join("Roaming").join("landir");
+            }
+        }
+    } else if let Some(h) = home {
         if !h.is_empty() {
             let h = Path::new(&h);
             return if is_macos {
@@ -238,8 +252,11 @@ pub fn host_key_dir(upload_dir: &Path) -> PathBuf {
     choose_key_dir(
         std::env::var("LANDIR_KEY_DIR").ok(),
         std::env::var("XDG_CONFIG_HOME").ok(),
-        std::env::var_os("HOME"),
+        // on Windows the profile dir is USERPROFILE, not HOME
+        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")),
+        std::env::var_os("APPDATA"),
         cfg!(target_os = "macos"),
+        cfg!(target_os = "windows"),
         upload_dir,
     )
 }
@@ -320,29 +337,56 @@ mod tests {
     fn key_dir_resolution_order() {
         use std::ffi::OsString;
         let uploads = Path::new("/tmp/uploads");
+        let h = || Some(OsString::from("/h"));
+        let none = || None::<OsString>;
         // $LANDIR_KEY_DIR wins over everything
         assert_eq!(
-            choose_key_dir(Some("/k".into()), Some("/x".into()), Some(OsString::from("/h")), true, uploads),
+            choose_key_dir(Some("/k".into()), Some("/x".into()), h(), none(), true, false, uploads),
             PathBuf::from("/k")
         );
         // XDG wins over HOME on macOS too (explicit user choice)
         assert_eq!(
-            choose_key_dir(None, Some("/x".into()), Some(OsString::from("/h")), true, uploads),
+            choose_key_dir(None, Some("/x".into()), h(), none(), true, false, uploads),
             Path::new("/x").join("landir")
         );
         // macOS default: ~/Library/Application Support/landir
         assert_eq!(
-            choose_key_dir(None, None, Some(OsString::from("/h")), true, uploads),
+            choose_key_dir(None, None, h(), none(), true, false, uploads),
             Path::new("/h/Library/Application Support/landir")
         );
         // other unix: ~/.config/landir
         assert_eq!(
-            choose_key_dir(None, None, Some(OsString::from("/h")), false, uploads),
+            choose_key_dir(None, None, h(), none(), false, false, uploads),
             Path::new("/h/.config/landir")
         );
         // no HOME: .landir/ next to the uploads dir
         assert_eq!(
-            choose_key_dir(None, None, None, true, uploads),
+            choose_key_dir(None, None, none(), none(), true, false, uploads),
+            Path::new("/tmp/.landir")
+        );
+        // Windows default: %APPDATA%\landir
+        assert_eq!(
+            choose_key_dir(
+                None, None,
+                Some(OsString::from("C:\\Users\\x")),
+                Some(OsString::from("C:\\Users\\x\\AppData\\Roaming")),
+                false, true, uploads,
+            ),
+            Path::new("C:\\Users\\x\\AppData\\Roaming").join("landir")
+        );
+        // Windows without APPDATA: %USERPROFILE%\AppData\Roaming\landir
+        assert_eq!(
+            choose_key_dir(
+                None, None,
+                Some(OsString::from("C:\\Users\\x")),
+                none(),
+                false, true, uploads,
+            ),
+            Path::new("C:\\Users\\x").join("AppData").join("Roaming").join("landir")
+        );
+        // Windows with no env at all: .landir/ next to the uploads dir
+        assert_eq!(
+            choose_key_dir(None, None, none(), none(), false, true, uploads),
             Path::new("/tmp/.landir")
         );
     }
