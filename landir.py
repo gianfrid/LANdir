@@ -80,12 +80,20 @@ ENCRYPTED = ARGS.encrypt
 MAX_UPLOAD_BYTES = ARGS.max_upload if ARGS.max_upload > 0 else 0
 
 
+def _reuse_addr_allowed() -> bool:
+    # SO_REUSEADDR has different semantics on Windows: there it allows
+    # another process to bind (hijack) a port while ours is still bound.
+    # Keep the Unix fast-restart-after-TIME_WAIT behavior everywhere else.
+    return sys.platform != "win32"
+
+
 def _find_available_port(start_port):
     """Probe start_port; if 0 or occupied, pick a random high port (32768-60999)."""
     import random
     if start_port:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if _reuse_addr_allowed():
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind(("0.0.0.0", start_port))
             return start_port
@@ -97,7 +105,8 @@ def _find_available_port(start_port):
     for _ in range(100):
         port = random.randint(32768, 60999)
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if _reuse_addr_allowed():
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind(("0.0.0.0", port))
             return port
@@ -1736,6 +1745,10 @@ class Server(ThreadingHTTPServer):
     startup line is printed. The advertised URL is built from lan_ip(),
     never from server_name, so the lookup is pure cost here.
     """
+
+    # HTTPServer defaults allow_reuse_address=1; on Windows SO_REUSEADDR
+    # lets another process hijack this port while the server is bound.
+    allow_reuse_address = _reuse_addr_allowed()
 
     def server_bind(self):
         socketserver.TCPServer.server_bind(self)  # bind only, no getfqdn

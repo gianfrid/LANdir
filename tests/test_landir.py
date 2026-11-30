@@ -1188,6 +1188,82 @@ class FindAvailablePortTest(unittest.TestCase):
             self.assertLessEqual(picked, 60999)
 
 
+class ReuseAddrTests(unittest.TestCase):
+    """SO_REUSEADDR is Unix-only in landir.py: on Windows it allows another
+    process to hijack the port while ours is bound (windows-3)."""
+
+    def setUp(self):
+        self.m = load_server(["--dir", tempfile.mkdtemp(), "--insecure"])
+
+    def _with_platform(self, platform):
+        saved = sys.platform
+        sys.platform = platform
+        return saved
+
+    def test_reuse_addr_allowed_off_on_win32_only(self):
+        for platform, expected in (("win32", False), ("linux", True),
+                                   ("darwin", True)):
+            saved = self._with_platform(platform)
+            try:
+                self.assertEqual(self.m._reuse_addr_allowed(), expected,
+                                 platform)
+            finally:
+                sys.platform = saved
+
+    def test_server_class_attribute_matches_running_platform(self):
+        self.assertEqual(self.m.Server.allow_reuse_address,
+                         sys.platform != "win32")
+
+    def test_probe_sockets_skip_reuseaddr_on_win32(self):
+        # a probe with SO_REUSEADDR on Windows can bind over an active
+        # listener, so _find_available_port would "succeed" on a busy port
+        calls = []
+
+        class FakeSock:
+            def setsockopt(self, *a):
+                calls.append(a)
+
+            def bind(self, addr):
+                pass
+
+            def close(self):
+                pass
+
+        saved_platform = self._with_platform("win32")
+        saved_socket = socket.socket
+        try:
+            socket.socket = lambda *a, **k: FakeSock()
+            picked = self.m._find_available_port(0)
+            self.assertGreaterEqual(picked, 32768)
+        finally:
+            sys.platform = saved_platform
+            socket.socket = saved_socket
+        self.assertEqual(calls, [])
+
+    def test_probe_sockets_set_reuseaddr_on_unix(self):
+        calls = []
+
+        class FakeSock:
+            def setsockopt(self, *a):
+                calls.append(a)
+
+            def bind(self, addr):
+                pass
+
+            def close(self):
+                pass
+
+        saved_platform = self._with_platform("linux")
+        saved_socket = socket.socket
+        try:
+            socket.socket = lambda *a, **k: FakeSock()
+            self.m._find_available_port(0)
+        finally:
+            sys.platform = saved_platform
+            socket.socket = saved_socket
+        self.assertTrue(any(c[1] == socket.SO_REUSEADDR for c in calls))
+
+
 # --------------------------------------------------------------------------
 # Sealed (encrypted) mode: pure-stdlib crypto vectors + the sealed endpoints.
 #
