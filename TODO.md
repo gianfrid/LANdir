@@ -5,13 +5,6 @@
 CI run 46320743121: `python`, `app`, and the whole Rolling workflow are
 green; four jobs failed, each with a distinct root cause:
 
-- **ci-fix-2** — `app-macos`: 3 `saveLocalPaths` folder-upload tests fail.
-  `_realpath` (app/lib/src/core/security.dart) resolves only the immediate
-  parent of a non-existent path; on macOS the temp dir sits under `/var`
-  (symlink to `/private/var`), so nested not-yet-created paths fail the
-  containment check. Fix: resolve the longest existing ancestor (Python
-  `os.path.realpath` semantics) + a symlink regression test that reproduces
-  on Linux.
 - **ci-fix-3** — `python-macos`: the two startup smoke tests capture child
   stdout with a blocking `readline()` under a 10 s deadline; on the loaded
   macOS runner only the first line was captured before the deadline.

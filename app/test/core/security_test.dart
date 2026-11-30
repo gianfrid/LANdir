@@ -93,4 +93,22 @@ void main() {
       });
     }
   });
+
+  group('symlinked upload root (macOS /var -> /private/var)', () {
+    test('nested not-yet-created paths still count as inside', () {
+      // macOS temp dirs live under /var, a symlink to /private/var: a
+      // non-existent nested path must canonicalize under the RESOLVED root,
+      // not keep the symlinked prefix (Python os.path.realpath semantics).
+      final real = Directory.systemTemp.createTempSync('landir_real_');
+      addTearDown(() => real.deleteSync(recursive: true));
+      final link = Link('${real.path}_link')..createSync(real.path);
+      addTearDown(() => link.deleteSync());
+      final uploadDir = '${link.path}/uploads';
+      Directory(uploadDir).createSync(); // exists through the symlink
+
+      expect(insideUploads('$uploadDir/sub/photo.jpg', uploadDir), isTrue);
+      expect(sanitizeUploadPath('sub/photo.jpg', uploadDir), 'sub/photo.jpg');
+      expect(sanitizeUploadPath('../evil.txt', uploadDir), isNull);
+    });
+  });
 }

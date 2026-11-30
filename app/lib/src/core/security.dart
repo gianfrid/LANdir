@@ -53,18 +53,23 @@ String _basename(String path) {
   return (name.substring(0, dot), name.substring(dot));
 }
 
-/// Resolve symlinks like os.path.realpath. Works for non-existent paths
-/// by resolving the parent directory and appending the basename.
+/// Resolve symlinks like os.path.realpath: resolve the longest EXISTING
+/// ancestor, then re-append the missing tail. (Resolving only the immediate
+/// parent is not enough: on macOS the temp dir lives under /var, a symlink
+/// to /private/var, so a not-yet-created nested path like "root/sub/photo.jpg"
+/// kept the unresolved /var/... prefix and failed the containment check
+/// against the resolved /private/var/... root.)
 String _realpath(String path) {
-  try {
-    return File(path).resolveSymbolicLinksSync();
-  } catch (_) {
-    final parent = Directory(path).parent;
-    final resolvedParent =
-        parent.existsSync() ? parent.resolveSymbolicLinksSync() : parent.path;
-    final base = _basename(path);
-    return base.isEmpty ? resolvedParent : '$resolvedParent/$base';
+  var existing = path;
+  final tail = <String>[];
+  while (!File(existing).existsSync() && !Directory(existing).existsSync()) {
+    final parent = Directory(existing).parent;
+    if (parent.path == existing) break; // filesystem root
+    tail.insert(0, _basename(existing));
+    existing = parent.path;
   }
+  final resolved = File(existing).resolveSymbolicLinksSync();
+  return tail.isEmpty ? resolved : [resolved, ...tail].join('/');
 }
 
 /// os.path.commonpath for two absolute POSIX paths.
