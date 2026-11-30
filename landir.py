@@ -1112,6 +1112,26 @@ refresh();
 """
 
 
+# Win32 reserved device names — creating these on Windows opens a device
+# instead of a file. Rejected on every platform so stored names stay
+# portable across hosts (SPEC.md rule 1).
+_WIN32_RESERVED = frozenset(
+    ["CON", "PRN", "AUX", "NUL"]
+    + [f"COM{i}" for i in range(1, 10)]
+    + [f"LPT{i}" for i in range(1, 10)]
+)
+
+
+def _win32_unsafe(name: str) -> bool:
+    """True for names Win32 cannot store: reserved device names (any case,
+    with or without extension) and names ending in a dot (Win32 strips
+    trailing dots/spaces silently, so the on-disk name would diverge from
+    the listed one)."""
+    if name.endswith("."):
+        return True
+    return name.split(".", 1)[0].upper() in _WIN32_RESERVED
+
+
 def safe_name(name: str) -> str:
     # Decode, reduce to a bare filename: kills ../, ..\\, absolute paths
     name = unquote(name).replace("\\", "/")
@@ -1122,6 +1142,9 @@ def safe_name(name: str) -> str:
     name = name.lstrip(".") or ""
     # Only keep characters known safe; everything else becomes "_"
     name = re.sub(r"[^A-Za-z0-9._ ()\[\]-]", "_", name)
+    # Reject Win32-forbidden names (reserved devices, trailing dot)
+    if _win32_unsafe(name):
+        name = ""
     if not name or not name.strip("."):
         name = "file_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     # Defense in depth: final resolved path MUST stay inside UPLOAD_DIR
@@ -1231,6 +1254,8 @@ def _safe_path_component(name: str, decode: bool = True) -> str:
     if not name or name.startswith("."):
         return ""
     if not re.fullmatch(r"[A-Za-z0-9._ ()\[\]-]+", name):
+        return ""
+    if _win32_unsafe(name):
         return ""
     return name
 

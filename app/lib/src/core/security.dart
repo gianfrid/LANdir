@@ -120,6 +120,21 @@ String _fmtTimestamp(DateTime dt, {bool withMicros = false}) {
   return '${base}_$us';
 }
 
+/// True for names Win32 cannot store: reserved device names (CON, PRN,
+/// AUX, NUL, COM1-9, LPT1-9 — any case, with or without extension) and
+/// names ending in a dot (Win32 strips trailing dots/spaces silently).
+/// Rejected on every platform so stored names stay portable across hosts
+/// (SPEC.md rule 1; mirrors landir.py `_win32_unsafe`).
+bool _win32Unsafe(String name) {
+  if (name.endsWith('.')) return true;
+  const reserved = {
+    'CON', 'PRN', 'AUX', 'NUL',
+    'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+    'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
+  };
+  return reserved.contains(name.split('.').first.toUpperCase());
+}
+
 /// Apply the collision suffix to [name]: stem_yyyyMMdd_HHmmss.ext.
 /// Port of the timestamp branch of landir.py safe_name().
 String timestampedName(String name) {
@@ -152,6 +167,8 @@ String safeName(String name, String uploadDir) {
   // Iterate by rune so supplementary-plane chars (emoji etc.) count as
   // one character, matching Python's per-code-point regex behavior.
   n = _replaceDisallowed(n);
+  // Reject Win32-forbidden names (reserved devices, trailing dot)
+  if (_win32Unsafe(n)) n = '';
   if (n.isEmpty || n.replaceAll('.', '').isEmpty) {
     n = 'file_${_fmtTimestamp(DateTime.now(), withMicros: true)}';
   }
@@ -181,6 +198,7 @@ String safePathComponent(String name, {bool decode = true}) {
   n = n.replaceAll(_controlChars, '').trim();
   if (n.isEmpty || n.startsWith('.')) return '';
   if (!_allowedFull.hasMatch(n)) return '';
+  if (_win32Unsafe(n)) return '';
   return n;
 }
 

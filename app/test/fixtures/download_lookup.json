@@ -119,5 +119,21 @@
   {
     "input": ".%2e/normal.txt",
     "found": false
+  },
+  {
+    "input": "CON",
+    "found": false
+  },
+  {
+    "input": "con.txt",
+    "found": false
+  },
+  {
+    "input": "foo.",
+    "found": false
+  },
+  {
+    "input": "folder/COM1",
+    "found": false
   }
 ]

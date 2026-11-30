@@ -20,6 +20,24 @@ fn is_whitelisted(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ' ' | '(' | ')' | '[' | ']' | '-')
 }
 
+/// True for names Win32 cannot store: reserved device names (CON, PRN,
+/// AUX, NUL, COM1-9, LPT1-9 — any case, with or without extension) and
+/// names ending in a dot (Win32 strips trailing dots/spaces silently).
+/// Rejected on every platform so stored names stay portable across hosts
+/// (SPEC.md rule 1; mirrors landir.py `_win32_unsafe`).
+fn win32_unsafe(name: &str) -> bool {
+    if name.ends_with('.') {
+        return true;
+    }
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    )
+}
+
 fn basename(s: &str) -> &str {
     s.rsplit('/').next().unwrap_or("")
 }
@@ -54,6 +72,8 @@ pub fn safe_name(raw: &str, upload_real: &Path) -> Option<String> {
         .chars()
         .map(|c| if is_whitelisted(c) { c } else { '_' })
         .collect();
+    // Reject Win32-forbidden names (reserved devices, trailing dot)
+    let name = if win32_unsafe(&name) { String::new() } else { name };
     let name = if name.is_empty() || name.trim_matches('.').is_empty() {
         format!("file_{}", timestamp_now_micros())
     } else {
@@ -212,6 +232,9 @@ fn component_impl(raw: &str, decode_url: bool) -> Option<String> {
     if !name.chars().all(is_whitelisted) {
         return None;
     }
+    if win32_unsafe(&name) {
+        return None;
+    }
     Some(name.to_string())
 }
 
@@ -302,6 +325,45 @@ mod tests {
         for raw in [".", "..", "...", ""] {
             let n = safe_name(raw, &real).unwrap();
             assert!(n.starts_with("file_"), "raw={raw:?} -> {n}");
+        }
+    }
+
+    #[test]
+    fn win32_reserved_names_get_generated_name() {
+        let (_d, real) = tmp_uploads("win32");
+        for raw in ["CON", "con.txt", "AuX", "nul.md", "COM1", "LPT9", "lpt3.tar.gz"] {
+            let n = safe_name(raw, &real).unwrap();
+            assert!(n.starts_with("file_"), "raw={raw} -> {n}");
+        }
+    }
+
+    #[test]
+    fn win32_trailing_dot_gets_generated_name() {
+        let (_d, real) = tmp_uploads("win32dot");
+        for raw in ["foo.", "foo. ", "a.."] {
+            let n = safe_name(raw, &real).unwrap();
+            assert!(n.starts_with("file_"), "raw={raw} -> {n}");
+        }
+    }
+
+    #[test]
+    fn win32_lookalikes_stay_valid() {
+        let (_d, real) = tmp_uploads("win32like");
+        for (raw, expected) in [
+            ("console.txt", "console.txt"),
+            ("COM10", "COM10"),
+            ("cone.md", "cone.md"),
+            ("auxiliary.txt", "auxiliary.txt"),
+        ] {
+            assert_eq!(safe_name(raw, &real).unwrap(), expected, "raw={raw}");
+        }
+    }
+
+    #[test]
+    fn win32_names_rejected_in_download_lookup() {
+        let (d, real) = tmp_uploads("win32dl");
+        for raw in ["CON", "con.txt", "foo.", "sub/COM1"] {
+            assert!(download_lookup(raw, &d, &real).is_none(), "raw={raw}");
         }
     }
 

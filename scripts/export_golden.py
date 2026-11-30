@@ -93,6 +93,16 @@ SAFE_NAME_CORPUS = [
     "//",
     "\\",
     "....",
+    # windows-5: Win32 reserved device names / trailing dots (rejected
+    # everywhere) and lookalikes that must stay valid
+    "COM1",
+    "LPT9",
+    "nul.md",
+    "foo.",
+    "console.txt",
+    "COM10",
+    "cone.md",
+    "auxiliary.txt",
 ]
 
 
@@ -163,6 +173,11 @@ DOWNLOAD_CORPUS = [
     "unicode_%C3%A9.txt",
     "normal.txt%00.pdf",
     ".%2e/normal.txt",
+    # windows-5: reserved device names and trailing dots are rejected
+    "CON",
+    "con.txt",
+    "foo.",
+    "folder/COM1",
 ]
 
 

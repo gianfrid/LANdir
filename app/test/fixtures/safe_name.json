@@ -126,8 +126,8 @@
   },
   {
     "input": "con",
-    "kind": "exact",
-    "output": "con"
+    "kind": "pattern",
+    "pattern": "^file_\\d{8}_\\d{6}_\\d{6}$"
   },
   {
     "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -141,8 +141,8 @@
   },
   {
     "input": "trailing.dot.",
-    "kind": "exact",
-    "output": "trailing.dot."
+    "kind": "pattern",
+    "pattern": "^file_\\d{8}_\\d{6}_\\d{6}$"
   },
   {
     "input": " leading space.txt",
@@ -251,13 +251,13 @@
   },
   {
     "input": "con.txt",
-    "kind": "exact",
-    "output": "con.txt"
+    "kind": "pattern",
+    "pattern": "^file_\\d{8}_\\d{6}_\\d{6}$"
   },
   {
     "input": "aux",
-    "kind": "exact",
-    "output": "aux"
+    "kind": "pattern",
+    "pattern": "^file_\\d{8}_\\d{6}_\\d{6}$"
   },
   {
     "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -318,5 +318,45 @@
     "input": "....",
     "kind": "pattern",
     "pattern": "^file_\\d{8}_\\d{6}_\\d{6}$"
+  },
+  {
+    "input": "COM1",
+    "kind": "pattern",
+    "pattern": "^file_\\d{8}_\\d{6}_\\d{6}$"
+  },
+  {
+    "input": "LPT9",
+    "kind": "pattern",
+    "pattern": "^file_\\d{8}_\\d{6}_\\d{6}$"
+  },
+  {
+    "input": "nul.md",
+    "kind": "pattern",
+    "pattern": "^file_\\d{8}_\\d{6}_\\d{6}$"
+  },
+  {
+    "input": "foo.",
+    "kind": "pattern",
+    "pattern": "^file_\\d{8}_\\d{6}_\\d{6}$"
+  },
+  {
+    "input": "console.txt",
+    "kind": "exact",
+    "output": "console.txt"
+  },
+  {
+    "input": "COM10",
+    "kind": "exact",
+    "output": "COM10"
+  },
+  {
+    "input": "cone.md",
+    "kind": "exact",
+    "output": "cone.md"
+  },
+  {
+    "input": "auxiliary.txt",
+    "kind": "exact",
+    "output": "auxiliary.txt"
   }
 ]

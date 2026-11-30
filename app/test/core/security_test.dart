@@ -59,6 +59,22 @@ void main() {
       expect(numberedName('archive.tar.gz', 2), 'archive.tar (2).gz');
       expect(numberedName('noext', 1), 'noext (1)');
     });
+
+    test('Win32 reserved device names and trailing dots fall back to file_',
+        () {
+      for (final raw in ['CON', 'con.txt', 'AuX', 'nul.md', 'COM1', 'LPT9',
+        'foo.', 'trailing.dot.']) {
+        expect(RegExp(r'^file_\d{8}_\d{6}_\d{6}$').hasMatch(safeName(raw, tmpDir)),
+            isTrue,
+            reason: 'expected generated name for $raw');
+      }
+    });
+
+    test('Win32 lookalikes stay valid', () {
+      for (final raw in ['console.txt', 'COM10', 'cone.md', 'auxiliary.txt']) {
+        expect(safeName(raw, tmpDir), raw, reason: 'input $raw');
+      }
+    });
   });
 
   group('downloadLookup golden vectors', () {
