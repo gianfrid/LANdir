@@ -451,6 +451,48 @@ class SafeNameTests(unittest.TestCase):
         self.assertEqual(self.fds._safe_path_component("a."), "")
         self.assertEqual(self.fds._safe_path_component("cone.md"), "cone.md")
 
+    def test_force_utf8_stdio_reconfigures_only_on_win32(self):
+        fds = self.fds
+        calls = []
+
+        class FakeStream:
+            def reconfigure(self, **kw):
+                calls.append(kw)
+
+        saved = (sys.stdout, sys.stderr, sys.platform)
+        try:
+            sys.stdout = FakeStream()
+            sys.stderr = FakeStream()
+            sys.platform = "linux"
+            fds._force_utf8_stdio()
+            self.assertEqual(calls, [])
+            sys.platform = "win32"
+            fds._force_utf8_stdio()
+            self.assertEqual(len(calls), 2)
+            self.assertTrue(all(c.get("encoding") == "utf-8" for c in calls))
+        finally:
+            sys.stdout, sys.stderr, sys.platform = saved
+
+    def test_commonpath_valueerror_means_not_inside(self):
+        # on Windows os.path.commonpath raises ValueError for cross-drive
+        # paths ("Paths don't have the same drive") instead of returning a
+        # mismatch: containment must treat that as "not inside" (a clean
+        # rejection, never an unhandled 500) — windows-6
+        fds = self.fds
+        orig_commonpath = os.path.commonpath
+
+        def boom(*a, **k):
+            raise ValueError("Paths don't have the same drive")
+
+        os.path.commonpath = boom
+        try:
+            self.assertFalse(fds._inside_uploads(
+                os.path.join(self.tmp.name, "evil")))
+            with self.assertRaises(ValueError):
+                fds.safe_name("evil.txt")
+        finally:
+            os.path.commonpath = orig_commonpath
+
     def test_existing_file_gets_timestamp_suffix(self):
         orig = os.path.join(self.tmp.name, "exists.txt")
         open(orig, "w").close()
@@ -1526,8 +1568,9 @@ class CryptoVectorTests(unittest.TestCase):
         second = fds.load_or_create_host_key()
         self.assertEqual(len(second), 32)
         self.assertNotEqual(second, b"short")
-        # permissions are owner-only
-        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        # permissions are owner-only (Windows has no POSIX mode bits)
+        if sys.platform != "win32":
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
 
     def test_advertised_url_with_key(self):
         fds = self.fds

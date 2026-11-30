@@ -72,8 +72,43 @@ String _realpath(String path) {
   return tail.isEmpty ? resolved : [resolved, ...tail].join('/');
 }
 
-/// os.path.commonpath for two absolute POSIX paths.
+/// Normalize a path for containment comparison on Windows: forward
+/// slashes, no Win32 verbatim prefix (`\\?\` / `\\.\`), case-folded
+/// (mirrors Python's ntpath.normcase, which commonpath applies to both
+/// sides on Windows). On other platforms the path is returned unchanged.
+/// [windows] is injectable so tests can exercise the Windows rules on any
+/// OS.
+String normPathForCompare(String p, {bool? windows}) {
+  final win = windows ?? Platform.isWindows;
+  if (!win) return p;
+  var s = p.replaceAll('\\', '/');
+  if (s.startsWith('//?/')) {
+    s = s.substring(4);
+  } else if (s.startsWith('//./')) {
+    s = s.substring(4);
+  }
+  // _commonpathRaw joins with a leading '/', which is not part of a
+  // normalized Windows path — strip it so both sides compare equal
+  if (s.startsWith('/')) s = s.substring(1);
+  return s.toLowerCase();
+}
+
+/// os.path.commonpath for two absolute paths (POSIX semantics; on Windows
+/// both inputs and the result go through normPathForCompare first).
 String _commonpath(String a, String b) {
+  final result = _commonpathRaw(normPathForCompare(a), normPathForCompare(b));
+  return normPathForCompare(result);
+}
+
+/// Test hook: [_commonpath] with an explicit platform flag, so the
+/// Windows normalization rules can be exercised on any OS.
+String commonPathForCompare(String a, String b, {required bool windows}) {
+  final na = normPathForCompare(a, windows: windows);
+  final nb = normPathForCompare(b, windows: windows);
+  return normPathForCompare(_commonpathRaw(na, nb), windows: windows);
+}
+
+String _commonpathRaw(String a, String b) {
   final aParts = a.split('/').where((s) => s.isNotEmpty).toList();
   final bParts = b.split('/').where((s) => s.isNotEmpty).toList();
   final common = <String>[];
@@ -91,7 +126,7 @@ String _commonpath(String a, String b) {
 bool insideUploads(String path, String uploadDir) {
   final real = _realpath(uploadDir);
   try {
-    return _commonpath(_realpath(path), real) == real;
+    return _commonpath(_realpath(path), real) == normPathForCompare(real);
   } catch (_) {
     return false;
   }
@@ -174,7 +209,8 @@ String safeName(String name, String uploadDir) {
   }
   // Defense in depth: resolved path MUST stay inside uploadDir
   final path = _realpath('$uploadDir/$n');
-  if (_commonpath(path, _realpath(uploadDir)) != _realpath(uploadDir)) {
+  if (_commonpath(path, _realpath(uploadDir)) !=
+      normPathForCompare(_realpath(uploadDir))) {
     throw ArgumentError('path escapes upload directory');
   }
   // Avoid overwriting: add a timestamp suffix if the file exists

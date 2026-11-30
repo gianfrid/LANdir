@@ -110,6 +110,39 @@ void main() {
     }
   });
 
+  group('Windows path normalization (windows-6)', () {
+    test('verbatim prefixes and separators are normalized', () {
+      expect(normPathForCompare(r'\\?\C:\uploads\f.txt', windows: true),
+          'c:/uploads/f.txt');
+      expect(normPathForCompare(r'C:\uploads/f.txt', windows: true),
+          'c:/uploads/f.txt');
+      expect(normPathForCompare(r'\\.\C:\x', windows: true), 'c:/x');
+    });
+
+    test('containment works across verbatim-prefix mismatch', () {
+      // canonicalize returns \\?\-prefixed paths on one side only
+      final root = r'\\?\C:\uploads';
+      final rootN = normPathForCompare(root, windows: true);
+      bool inside(String p) {
+        try {
+          return commonPathForCompare(p, root, windows: true) == rootN;
+        } catch (_) {
+          return false; // no common prefix = not inside
+        }
+      }
+      expect(inside(r'C:\uploads\f.txt'), isTrue);
+      expect(inside(r'\\?\C:\uploads\f.txt'), isTrue);
+      expect(inside(r'\\?\C:\etc\passwd'), isFalse);
+      expect(inside(r'\\?\D:\uploads'), isFalse);
+      expect(inside(r'C:\uploads2\x'), isFalse);
+    });
+
+    test('non-Windows paths pass through unchanged', () {
+      expect(normPathForCompare('/a/b\\c', windows: false), '/a/b\\c');
+      expect(normPathForCompare(r'\\?\C:\x', windows: false), r'\\?\C:\x');
+    });
+  });
+
   group('symlinked upload root (macOS /var -> /private/var)', () {
     test('nested not-yet-created paths still count as inside', () {
       // macOS temp dirs live under /var, a symlink to /private/var: a

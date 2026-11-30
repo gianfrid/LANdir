@@ -42,6 +42,32 @@ fn basename(s: &str) -> &str {
     s.rsplit('/').next().unwrap_or("")
 }
 
+/// Normalize a path for containment comparison: forward slashes, no Win32
+/// verbatim prefix (`\\?\` / `\\.\`), and on Windows case-folded (mirrors
+/// Python's ntpath.normcase, which commonpath applies on both sides).
+fn norm_for_containment(p: &Path) -> String {
+    let mut s = p.to_string_lossy().replace('\\', "/");
+    for prefix in ["//?/", "//./"] {
+        if let Some(stripped) = s.strip_prefix(prefix) {
+            s = stripped.to_string();
+            break;
+        }
+    }
+    if cfg!(windows) {
+        s = s.to_lowercase();
+    }
+    s
+}
+
+/// Containment check robust to `\\?\` verbatim prefixes: Windows
+/// `canonicalize` returns them on one side but not necessarily the other.
+fn path_starts_with(path: &Path, root: &Path) -> bool {
+    let p = norm_for_containment(path);
+    let r = norm_for_containment(root);
+    let r = r.trim_end_matches('/');
+    p == r || p.starts_with(&format!("{r}/"))
+}
+
 fn decode(s: &str) -> String {
     percent_encoding::percent_decode_str(s)
         .decode_utf8_lossy()
@@ -93,7 +119,7 @@ pub fn safe_name(raw: &str, upload_real: &Path) -> Option<String> {
         }
         candidate.clone()
     };
-    if !resolved.starts_with(upload_real) {
+    if !path_starts_with(&resolved, upload_real) {
         return None;
     }
     // Avoid overwriting: if the name exists, add a timestamp suffix and keep
@@ -202,7 +228,7 @@ pub fn save_unique(
 
 pub fn inside_uploads(path: &Path, upload_real: &Path) -> bool {
     match fs::canonicalize(path) {
-        Ok(p) => p.starts_with(upload_real),
+        Ok(p) => path_starts_with(&p, upload_real),
         Err(_) => false,
     }
 }
@@ -365,6 +391,24 @@ mod tests {
         for raw in ["CON", "con.txt", "foo.", "sub/COM1"] {
             assert!(download_lookup(raw, &d, &real).is_none(), "raw={raw}");
         }
+    }
+
+    #[test]
+    fn containment_ignores_verbatim_prefix_and_separators() {
+        // Windows canonicalize returns \\?\-prefixed paths on one side but
+        // not necessarily the other; comparison must normalize both
+        // (windows-6). Synthetic paths so this runs on any OS.
+        let root = Path::new(r"\\?\C:\uploads");
+        assert!(path_starts_with(Path::new(r"\\?\C:\uploads\f.txt"), root));
+        assert!(path_starts_with(Path::new(r"C:\uploads/f.txt"), root));
+        assert!(path_starts_with(Path::new(r"C:/uploads/f.txt"), root));
+        assert!(!path_starts_with(Path::new(r"\\?\C:\etc\passwd"), root));
+        assert!(!path_starts_with(Path::new(r"\\?\D:\uploads"), root));
+        // a sibling whose name merely starts with the root's last component
+        assert!(!path_starts_with(Path::new(r"\\?\C:\uploads2\x"), root));
+        // unix paths unaffected
+        assert!(path_starts_with(Path::new("/a/b/c"), Path::new("/a/b")));
+        assert!(!path_starts_with(Path::new("/a/bc"), Path::new("/a/b")));
     }
 
     #[test]

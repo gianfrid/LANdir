@@ -1149,7 +1149,12 @@ def safe_name(name: str) -> str:
         name = "file_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     # Defense in depth: final resolved path MUST stay inside UPLOAD_DIR
     path = os.path.realpath(os.path.join(UPLOAD_DIR, name))
-    if os.path.commonpath([path, os.path.realpath(UPLOAD_DIR)]) != os.path.realpath(UPLOAD_DIR):
+    try:
+        inside = os.path.commonpath([path, os.path.realpath(UPLOAD_DIR)]) == os.path.realpath(UPLOAD_DIR)
+    except ValueError:
+        # Windows: cross-drive paths raise instead of mismatching
+        inside = False
+    if not inside:
         raise ValueError("path escapes upload directory")
     # Avoid overwriting: if the name exists, add a timestamp suffix and keep
     # bumping a counter until the candidate does not exist yet (the timestamp
@@ -1235,7 +1240,12 @@ def save_unique(name: str, data: bytes):
 
 def _inside_uploads(path: str) -> bool:
     real = os.path.realpath(UPLOAD_DIR)
-    return os.path.commonpath([os.path.realpath(path), real]) == real
+    try:
+        return os.path.commonpath([os.path.realpath(path), real]) == real
+    except ValueError:
+        # on Windows commonpath raises for cross-drive paths instead of
+        # returning a mismatch — that is "not inside" too (never a 500)
+        return False
 
 
 def _safe_path_component(name: str, decode: bool = True) -> str:
@@ -1791,8 +1801,37 @@ class Server(ThreadingHTTPServer):
         self.server_port = port
 
 
+def _force_utf8_stdio():
+    """On Windows, pipe/console stdout defaults to the ANSI codepage
+    (cp1252/cp437), which cannot encode the QR block glyphs (▀) — printing
+    then fails with UnicodeEncodeError. Emit UTF-8 instead (Windows
+    Terminal renders it; classic conhost degrades to '?' via
+    errors="replace"). No-op on other platforms."""
+    if sys.platform != "win32":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    # Best-effort VT processing on classic conhost so ANSI colors/QR
+    # render there too; ignored on any failure (Windows Terminal and
+    # every CI pipe already handle UTF-8/ANSI fine).
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+        mode = ctypes.c_uint32()
+        if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            # ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
+            kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+    except Exception:
+        pass
+
+
 def main():
     global PLAIN_MODE
+    _force_utf8_stdio()
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     url = f"http://{lan_ip()}:{PORT}{PAGE_PATH}"
     url_with_key = advertised_url_with_key(url) if ENCRYPTED else None
