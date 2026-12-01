@@ -1377,7 +1377,9 @@ def _publish(tmp: str, target: str) -> bool:
 
     os.link is the atomic publication step: it fails with FileExistsError
     instead of overwriting (SPEC rule 4), so a concurrent same-name upload
-    can never clobber an existing file.
+    can never clobber an existing file. A transient lock (Win32 sharing
+    violation) on the rename fallback is retried briefly; any other
+    failure there raises as a real save failure — the caller answers 500.
     """
     try:
         os.link(tmp, target)

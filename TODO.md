@@ -1,21 +1,5 @@
 # TODO
 
-## Save-path follow-ups (save-race-1 review)
-
-From the review of save-race-1 (514d0a4). Accepted deviation, not a
-backlog item: Rust's staged-temp cleanup is silent where Python emits an
-event (no ActivityLog in the security layer) — diagnostics-only.
-
-- **save-race-4** — save-race-1 review nits: (a) `_publish`/`publish`
-  docstrings still say only "false if already taken" — mention the
-  raise/`Err` path (transient locks retried, then a real failure);
-  (b) add the missing Python test: a non-collision, non-permission
-  `os.rename` failure in the fallback propagates to a 500 (Rust covers
-  the mapping via `rename_outcome_maps_kinds`, Python does not);
-  (c) drop the redundant `_TEMP_RETRY_DELAYS` re-patch in
-  `test_drop_temp_retries_then_gives_up_quietly` (setUp already
-  patches it).
-
 ## v0.1.0 release
 
 State at HEAD (514d0a4): python 145 and cargo 106 green locally;

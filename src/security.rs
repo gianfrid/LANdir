@@ -200,7 +200,10 @@ fn stage_temp(upload_dir: &Path, data: &[u8]) -> std::io::Result<PathBuf> {
 /// Atomically publish a staged file under its final name; false if the
 /// name is already taken. `hard_link` is the atomic publication step: it
 /// fails with AlreadyExists instead of overwriting (SPEC rule 4), so a
-/// concurrent same-name upload can never clobber an existing file.
+/// concurrent same-name upload can never clobber an existing file. A
+/// transient lock on the rename fallback is retried briefly; any other
+/// failure there is returned as Err — a real save failure the caller
+/// answers with a 500.
 fn publish(tmp: &Path, target: &Path) -> std::io::Result<bool> {
     publish_with(tmp, target, TEMP_RETRY_DELAYS)
 }

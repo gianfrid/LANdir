@@ -1299,8 +1299,7 @@ class SaveRaceTests(unittest.TestCase):
         calls = []
         real = self.fds.os.unlink
         fake = _staging_only(real, lambda: PermissionError(13, "locked"), calls)
-        with unittest.mock.patch.object(self.fds, "_TEMP_RETRY_DELAYS", (0, 0)), \
-                unittest.mock.patch.object(self.fds.os, "unlink", fake):
+        with unittest.mock.patch.object(self.fds.os, "unlink", fake):
             self.fds._drop_temp(os.path.join(self.tmp.name, ".landir_tmp_x_1"))
         self.assertEqual(len(calls), 3)  # 1 attempt + 2 retries, then stop
 
@@ -1411,6 +1410,23 @@ class SaveRaceTests(unittest.TestCase):
         self.assertEqual(self.read("taken.bin"), b"old")  # not replaced
         self.fds._drop_temp(tmp)
 
+    def test_fallback_real_rename_error_propagates(self):
+        # save-race-4: a non-collision, non-permission rename failure
+        # (disk full) is neither retried nor mapped to "taken": it
+        # propagates as a real save failure (500)
+        tmp = self.fds._stage_temp(b"x")
+        target = os.path.join(self.tmp.name, "disk.bin")
+        link = _staging_only(self.fds.os.link, lambda: OSError(18, "EXDEV"))
+        noreplace = _staging_only(self.fds._rename_noreplace_once,
+                                  lambda: OSError(28, "No space left"))
+        with unittest.mock.patch.object(self.fds.os, "link", link), \
+                unittest.mock.patch.object(self.fds, "_rename_noreplace_once",
+                                           noreplace):
+            with self.assertRaises(OSError) as cm:
+                self.fds._publish(tmp, target)
+        self.assertEqual(cm.exception.errno, 28)
+        self.fds._drop_temp(tmp)
+
     @unittest.skipUnless(sys.platform in ("linux", "win32"),
                          "needs a platform no-replace rename")
     def test_rename_noreplace_publishes_and_refuses(self):
@@ -1468,6 +1484,22 @@ class SaveFailureStatusTests(ServerTestBase):
         self._wait_for_event("save failed for 'locked.txt'")
         self.assertFalse(any("No file saved" in e for e in self._events()))
         self.assertNotIn("locked.txt", self.saved_files())
+
+    def test_disk_full_rename_failure_is_500_with_event(self):
+        # save-race-4: a non-collision, non-permission rename failure in
+        # the fallback is a server-side 500 too (Rust maps it via
+        # rename_outcome; this is the missing Python end-to-end proof)
+        diskfull = _staging_only(self.fds._rename_noreplace_once,
+                                 lambda: OSError(28, "No space left"))
+        with unittest.mock.patch.object(
+                self.fds, "_rename_noreplace_once", diskfull):
+            body, ctype = multipart("disk.txt", b"x")
+            resp = self.post_upload("/upload", body, ctype)
+            self.assertEqual(resp.status, 500)
+            resp.read()
+        self._wait_for_event("save failed for 'disk.txt'")
+        self.assertFalse(any("No file saved" in e for e in self._events()))
+        self.assertNotIn("disk.txt", self.saved_files())
 
     def _events(self):
         return [t for _, t in self.fds.ACTIVITY.events()]
