@@ -132,6 +132,30 @@ Every push to `slop` publishes under fixed moving names (see
   upload date (the rolling tag and title never change, so the APK's upload
   timestamp — shown as a unix version string — is what makes updates detectable).
 
+### macOS dmg signing (optional)
+
+The macOS dmg attached to `v*` releases is built by
+`.github/workflows/release.yml`. Without Apple Developer secrets it is
+ad-hoc signed: it runs, but Gatekeeper shows a notice on first open —
+right-click the app and choose **Open** to bypass it. To ship a dmg with
+no notice instead, configure all five of these repository secrets:
+
+- `APPLE_CERT_P12_BASE64` — your *Developer ID Application* certificate
+  exported from Keychain Access as a `.p12`, then base64-encoded
+  (`base64 -i certificate.p12`).
+- `APPLE_CERT_PASSWORD` — the `.p12` export password.
+- `APPLE_ID` — the Apple ID of the developer account.
+- `APPLE_APP_PASSWORD` — an app-specific password created at
+  appleid.apple.com (notarization API; not the account password).
+- `APPLE_TEAM_ID` — the team ID (10-character prefix of the Developer ID).
+
+The job then signs with the Developer ID and notarizes + staples the
+dmg automatically. Half-configured secrets fail the job loudly (a
+mistake, not a choice). Secrets can be configured at any time — re-run
+the workflow on an existing tag
+(`gh workflow run release.yml --ref v0.1.0`) to backfill the release
+with a notarized dmg.
+
 ### Publishing on a different host port
 
 The container cannot know which host port you mapped, so always pass `--url`

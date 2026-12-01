@@ -170,6 +170,92 @@ jobs:
           gh release create "$TAG" "${flags[@]}" --generate-notes "$ZIP" \
             || gh release upload "$TAG" "$ZIP" --clobber
 
+  # macOS desktop dmg for the same v* tags (arm64 — Apple Silicon runner).
+  # Without Apple Developer secrets the dmg is ad-hoc signed: macOS runs
+  # it after a Gatekeeper notice (right-click → Open). With all five
+  # secrets it is signed with the Developer ID and notarized instead.
+  # Half-configured secrets fail loudly (a mistake, not a choice);
+  # configuring them later and re-running this workflow on the tag
+  # backfills a notarized dmg.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Signing mode (fails on half-configured secrets)
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          present=0
+          missing=0
+          for s in APPLE_CERT_P12_BASE64 APPLE_CERT_PASSWORD APPLE_ID APPLE_APP_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!s:-}" ]; then present=$((present+1)); else missing=$((missing+1)); fi
+          done
+          if [ "$present" -ne 0 ] && [ "$missing" -ne 0 ]; then
+            echo "half-configured Apple secrets: $present set, $missing missing." >&2
+            echo "configure all five for a signed+notarized dmg, or none for an ad-hoc one." >&2
+            exit 1
+          fi
+          if [ "$present" -ne 5 ]; then
+            echo "no Apple secrets: the dmg will be ad-hoc signed (Gatekeeper notice on first open)."
+            exit 0
+          fi
+          echo "Apple secrets found: signing + notarization enabled."
+          kc="landir-build-$$"
+          pass="$(openssl rand -hex 16)"
+          security create-keychain -p "$pass" "$kc"
+          security set-keychain-settings "$kc"
+          security unlock-keychain -p "$pass" "$kc"
+          printf '%s' "$APPLE_CERT_P12_BASE64" | base64 -d > /tmp/landir-appleid.p12
+          security import /tmp/landir-appleid.p12 -k "$kc" -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$kc"
+          security list-keychain -d user -s "$kc" $(security list-keychain -d user | grep -v "$kc" | tr '\n' ' ')
+          identity="$(security find-identity -v -p codesigning "$kc" | sed -n 's/^.*"\(Developer ID Application[^"]*\)".*/\1/p' | head -1)"
+          if [ -z "$identity" ]; then
+            echo "no Developer ID Application identity found in the imported keychain." >&2
+            exit 1
+          fi
+          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Fetch packages
+        working-directory: app
+        run: flutter pub get
+
+      - name: Install create-dmg
+        run: brew install create-dmg
+
+      - name: Build macOS dmg
+        # APPLE_SIGNING_IDENTITY (if signing) arrives via GITHUB_ENV.
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash scripts/build-dmg.sh
+
+      # Same race-tolerant create-or-upload as the other artifact jobs.
+      - name: Attach macOS dmg to release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          DMG=landir-macos.dmg
+          flags=()
+          if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "${flags[@]}" --generate-notes "$DMG" \
+            || gh release upload "$TAG" "$DMG" --clobber
+
   # Version-pinned multi-arch container image: one manifest list per tag
   # (amd64 + arm64 under qemu, as the arm64 container was built before),
   # next to rolling.yml's moving :latest/:rolling (amd64-only, per push).

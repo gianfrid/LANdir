@@ -12,13 +12,6 @@ version-pinned image tag, a Windows exe artifact, a macOS dmg artifact,
 aligned version strings, and release notes. `release.yml` has never run
 (no `v*` tag exists yet), so the first tag is a live-fire run.
 
-- **release-4** — macOS dmg release artifact: `scripts/build-dmg.sh`
-  (`flutter build macos --release`, package the app bundle into a dmg
-  via create-dmg, `landir-macos.dmg`) + a `macos` job in `release.yml`
-  on `macos-latest`. Signing/notarization needs Apple Developer secrets
-  (`APPLE_*`) with the same fail-fast missing-secret check as the
-  Android keystore; until those exist the job must fail loudly, not
-  publish an unsigned dmg. Document the secret setup in README.
 - **release-5** — Release notes: add `CHANGELOG.md` (0.1.0 entry) and
   have `release.yml` use it instead of bare `--generate-notes`; mention
   the five artifacts (landir.py via the tag/raw URL, AppImage, container
