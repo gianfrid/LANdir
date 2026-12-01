@@ -6,17 +6,6 @@ From the review of save-race-1 (514d0a4). Accepted deviation, not a
 backlog item: Rust's staged-temp cleanup is silent where Python emits an
 event (no ActivityLog in the security layer) — diagnostics-only.
 
-- **save-race-3** — Startup hardening: don't let a transient Win32 lock
-  kill encrypted mode. Correction from the save-race-1 review (which
-  wrongly claimed an unhandled traceback): the corrupt-key unlink in
-  `load_or_create_host_key` is guarded (`except OSError: pass`), but a
-  locked file then fails the `O_EXCL` regeneration twice and startup
-  dies with `RuntimeError: cannot establish a host key` (Rust is
-  symmetric: removal ignored, `create_new` fails twice, error
-  returned). A 100 ms AV scan of the key file is enough to cause it.
-  Retry the removal (bounded, `_drop_temp`-style) and/or retry the
-  regeneration pass before giving up; landir.py first with a test,
-  then Rust per AGENTS.md.
 - **save-race-4** — save-race-1 review nits: (a) `_publish`/`publish`
   docstrings still say only "false if already taken" — mention the
   raise/`Err` path (transient locks retried, then a real failure);

@@ -262,18 +262,50 @@ pub fn host_key_dir(upload_dir: &Path) -> PathBuf {
 }
 
 /// Load the persisted 32-byte X25519 seed, creating and persisting one on
-/// first run. A corrupt/truncated file is regenerated, not crash-looped.
+/// first run. A corrupt/truncated file is regenerated, not crash-looped,
+/// and a transient lock (AV scanner, Win32 sharing violation) on the key
+/// file is retried briefly instead of killing encrypted-mode startup.
 pub fn load_or_create_host_key(upload_dir: &Path) -> std::io::Result<HostKey> {
-    let path = host_key_dir(upload_dir).join(HOST_KEY_FILE);
+    load_or_create_host_key_with(upload_dir, crate::security::TEMP_RETRY_DELAYS)
+}
+
+/// Same, with injectable retry delays (tests pass an empty slice).
+pub fn load_or_create_host_key_with(
+    upload_dir: &Path,
+    delays: &[std::time::Duration],
+) -> std::io::Result<HostKey> {
+    establish_host_key(&host_key_dir(upload_dir).join(HOST_KEY_FILE), delays)
+}
+
+/// The establishment loop against an explicit key path (hermetic to test:
+/// no env involved). Two passes; each pass reads (a transient lock is
+/// retried, then the error is returned — never delete or regenerate a
+/// key we could not read), regenerates when missing or corrupt (the
+/// corrupt-file removal and the O_EXCL creation are each retried;
+/// AlreadyExists means a lost creation race, next pass reads the
+/// winner's key), and the final failure is a loud error, never a loop.
+fn establish_host_key(
+    path: &Path,
+    delays: &[std::time::Duration],
+) -> std::io::Result<HostKey> {
+    use crate::security::retry_on;
+    let transient = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
     for _ in 0..2 {
-        match fs::read(&path) {
+        match retry_on(delays, transient, || fs::read(path)) {
             Ok(seed) if seed.len() == 32 => {
                 let mut arr = [0u8; 32];
                 arr.copy_from_slice(&seed);
                 return Ok(host_key_from_seed(arr));
             }
             Ok(_) => {
-                let _ = fs::remove_file(&path); // corrupt: regenerate below
+                // corrupt: regenerate below. Best-effort removal: a file
+                // that stays locked fails create_new with AlreadyExists
+                // and the pass bound keeps the failure loud — no loop.
+                let _ = retry_on(
+                    delays,
+                    |e| e.kind() != std::io::ErrorKind::NotFound,
+                    || fs::remove_file(path),
+                );
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
@@ -283,34 +315,42 @@ pub fn load_or_create_host_key(upload_dir: &Path) -> std::io::Result<HostKey> {
         }
         let mut seed = [0u8; 32];
         crate::urandom_into(&mut seed);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
-                Ok(mut f) => {
-                    f.write_all(&seed)?;
-                    return Ok(host_key_from_seed(seed));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
+        match retry_on(delays, transient, || open_new(path)) {
+            Ok(Some(mut f)) => {
+                f.write_all(&seed)?;
+                return Ok(host_key_from_seed(seed));
             }
-        }
-        #[cfg(not(unix))]
-        {
-            match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(mut f) => {
-                    f.write_all(&seed)?;
-                    return Ok(host_key_from_seed(seed));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
-            }
+            Ok(None) => continue, // lost a creation race: read the winner's key next pass
+            Err(e) => return Err(e),
         }
     }
     Err(std::io::Error::new(
         std::io::ErrorKind::Other,
         format!("cannot establish a host key at {}", path.display()),
     ))
+}
+
+/// Create the key file O_EXCL (mode 0o600 on unix): Ok(Some(file)),
+/// Ok(None) when the name is already taken (lost creation race), Err
+/// otherwise.
+fn open_new(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path) {
+            Ok(f) => Ok(Some(f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match fs::OpenOptions::new().write(true).create_new(true).open(path) {
+            Ok(f) => Ok(Some(f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -556,25 +596,84 @@ mod tests {
         assert!(open_request(&env, &other).is_none());
     }
 
-    #[test]
-    fn host_key_persistence_and_corruption() {
-        let dir = std::env::temp_dir().join(format!(
-            "landir-crypto-test-{}-{:x}",
+    // Hermetic key-path helper (no env involved: cargo test runs the
+    // tests in parallel, and env is process-global).
+    fn key_dir(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "landir-key-test-{tag}-{}-{:x}",
             std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
-        let key1 = load_or_create_host_key(&dir).unwrap();
-        let key2 = load_or_create_host_key(&dir).unwrap();
+        ))
+    }
+
+    #[test]
+    fn host_key_persistence_and_corruption() {
+        let dir = key_dir("persist");
+        let path = dir.join(HOST_KEY_FILE);
+        let key1 = establish_host_key(&path, &[]).unwrap();
+        let key2 = establish_host_key(&path, &[]).unwrap();
         assert_eq!(key1.public.as_bytes(), key2.public.as_bytes()); // stable
-        let path = host_key_dir(&dir).join(HOST_KEY_FILE);
         fs::write(&path, b"short").unwrap(); // corrupt: regenerated
-        let key3 = load_or_create_host_key(&dir).unwrap();
+        let key3 = establish_host_key(&path, &[]).unwrap();
         assert_ne!(key3.public.as_bytes(), key1.public.as_bytes());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // save-race-3: real fs errors cannot be injected portably (same
+    // accepted asymmetry as save-race-1) — a read-only key dir (chmod
+    // 0o500) exercises the retry-then-loud paths for removal and
+    // creation, while a good key still loads read-only. Recovery after
+    // a transient lock is covered by the shared retry_on unit tests.
+    #[cfg(unix)]
+    #[test]
+    fn host_key_readonly_dir_good_key_still_loads() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = key_dir("ro-good");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(HOST_KEY_FILE);
+        let key1 = establish_host_key(&path, &[]).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let res = establish_host_key(&path, &[]);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(res.unwrap().public.as_bytes(), key1.public.as_bytes());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn host_key_readonly_dir_corrupt_key_fails_loudly() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = key_dir("ro-corrupt");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(HOST_KEY_FILE);
+        establish_host_key(&path, &[]).unwrap();
+        fs::write(&path, b"short").unwrap(); // corrupt, undeletable (r-x dir)
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let res = establish_host_key(&path, &[]);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        // retried, then a loud error — no panic, no loop, file untouched
+        assert!(res.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"short");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn host_key_readonly_dir_create_fails_loudly() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = key_dir("ro-create");
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let res = establish_host_key(&dir.join(HOST_KEY_FILE), &[]);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        // creation retried, then a loud error; nothing persisted
+        assert!(res.is_err());
+        assert!(!dir.join(HOST_KEY_FILE).exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

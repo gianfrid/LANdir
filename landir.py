@@ -481,6 +481,12 @@ def eph_public_key_of(envelope: bytes) -> bytes:
 
 HOST_KEY_FILE = "host_key.bin"
 
+# Short bounded retries for Win32 sharing violations (AV scanner /
+# indexer briefly holding a staged file, the key file at startup, or a
+# rename racing a handle). Tests patch this to zero delays so they stay
+# fast and deterministic.
+_TEMP_RETRY_DELAYS = (0.01, 0.02, 0.05)
+
 
 def host_key_dir() -> str:
     env = os.environ.get("LANDIR_KEY_DIR")
@@ -505,26 +511,71 @@ def host_key_dir() -> str:
     return os.path.join(os.path.dirname(UPLOAD_DIR) or ".", ".landir")
 
 
-def load_or_create_host_key() -> bytes:
-    """Load the persisted 32-byte X25519 seed, creating and persisting one on
-    first run. A corrupt/truncated file is regenerated, not crash-looped."""
-    path = os.path.join(host_key_dir(), HOST_KEY_FILE)
-    for _ in range(2):
+def _read_host_key(path: str):
+    """Read the key file, retrying a transient lock (Win32 sharing
+    violation, AV scan). None means the file is missing; a PermissionError
+    that does not clear is raised — never delete or regenerate a key we
+    could not read. Other OSErrors propagate too."""
+    for delay in (*_TEMP_RETRY_DELAYS, None):
         try:
             with open(path, "rb") as fh:
-                seed = fh.read()
+                return fh.read()
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if delay is None:
+                raise
+            time.sleep(delay)
+
+
+def _remove_host_key(path: str):
+    """Remove a corrupt key file, retrying a transient lock. Best-effort:
+    a file that stays locked is left in place, the O_EXCL creation below
+    then fails with FileExistsError, and the outer pass bound keeps the
+    failure loud — never a loop."""
+    for delay in (*_TEMP_RETRY_DELAYS, None):
+        try:
+            os.unlink(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if delay is None:
+                return
+            time.sleep(delay)
+
+
+def _create_host_key(path: str):
+    """Create the key file O_EXCL, retrying a transient lock. Returns the
+    fd, or None when the name is already taken (a lost creation race:
+    the winner's key is read on the next pass). Other failures raise."""
+    for delay in (*_TEMP_RETRY_DELAYS, None):
+        try:
+            return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            return None
+        except PermissionError:
+            if delay is None:
+                raise
+            time.sleep(delay)
+
+
+def load_or_create_host_key() -> bytes:
+    """Load the persisted 32-byte X25519 seed, creating and persisting one on
+    first run. A corrupt/truncated file is regenerated, not crash-looped, and
+    a transient lock on the key file (AV scanner, Win32 sharing violation)
+    is retried briefly instead of killing encrypted-mode startup."""
+    path = os.path.join(host_key_dir(), HOST_KEY_FILE)
+    for _ in range(2):
+        seed = _read_host_key(path)
+        if seed is not None:
             if len(seed) == 32:
                 return seed
-            os.unlink(path)  # corrupt/truncated: regenerate below
-        except FileNotFoundError:
-            pass
-        except OSError:
-            pass
+            _remove_host_key(path)  # corrupt/truncated: regenerate below
         os.makedirs(os.path.dirname(path), exist_ok=True)
         seed = secrets.token_bytes(32)
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
+        fd = _create_host_key(path)
+        if fd is None:
             continue  # lost a creation race: read the winner's key next pass
         with os.fdopen(fd, "wb") as fh:
             fh.write(seed)
@@ -1181,12 +1232,6 @@ def safe_name(name: str) -> str:
             candidate = f"{stem}_{ts}_{n}{ext}"
         return candidate
     return os.path.basename(path)
-
-
-# Short bounded retries for Win32 sharing violations (AV scanner / indexer
-# briefly holding a staged file, or a rename racing a handle). Tests patch
-# this to zero delays so they stay fast and deterministic.
-_TEMP_RETRY_DELAYS = (0.01, 0.02, 0.05)
 
 
 def _drop_temp(path: str):

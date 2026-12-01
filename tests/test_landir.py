@@ -16,6 +16,7 @@ Covers:
 """
 
 import ast
+import builtins
 import http.client
 import importlib.util
 import json
@@ -2160,6 +2161,124 @@ class Python37GrammarTests(unittest.TestCase):
         # SPEC's testing instructions run this suite on the same bare
         # python3, so the tests must stay 3.7-compatible too.
         self._assert_37_grammar(os.path.abspath(__file__))
+
+
+def _key_locked(real, make_exc, fails=None, calls=None):
+    """Wrap a function: raise make_exc() for the host-key path only.
+
+    Fails the first `fails` calls (forever when None); every other path
+    delegates to the real function, so the global patches stay scoped.
+    """
+    remaining = [fails]
+
+    def fake(path, *args, **kwargs):
+        if os.path.basename(str(path)) == "host_key.bin":
+            if calls is not None:
+                calls.append(1)
+            if remaining[0] is None or remaining[0] > 0:
+                if remaining[0] is not None:
+                    remaining[0] -= 1
+                raise make_exc()
+        return real(path, *args, **kwargs)
+
+    return fake
+
+
+class HostKeyStartupTests(unittest.TestCase):
+    """save-race-3: a transient lock on the host key (AV scan, Win32
+    sharing violation) must not kill encrypted-mode startup. Failures
+    are injected at the host-key path; retry delays are patched to zero,
+    so 1 attempt + 2 retries per bounded loop."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.saved_key_dir = os.environ.get("LANDIR_KEY_DIR")
+        os.environ["LANDIR_KEY_DIR"] = tempfile.mkdtemp()
+        cls.fds = load_server(["--encrypt"])
+        cls.delays = unittest.mock.patch.object(
+            cls.fds, "_TEMP_RETRY_DELAYS", (0, 0))
+        cls.delays.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.delays.stop()
+        if cls.saved_key_dir is None:
+            os.environ.pop("LANDIR_KEY_DIR", None)
+        else:
+            os.environ["LANDIR_KEY_DIR"] = cls.saved_key_dir
+
+    def setUp(self):
+        self.keydir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.keydir.cleanup)
+        self.saved = os.environ["LANDIR_KEY_DIR"]
+        os.environ["LANDIR_KEY_DIR"] = self.keydir.name
+        self.addCleanup(os.environ.__setitem__, "LANDIR_KEY_DIR", self.saved)
+        self.path = os.path.join(self.keydir.name, self.fds.HOST_KEY_FILE)
+
+    def test_locked_valid_key_retries_then_loads(self):
+        # a ~100ms AV lock on a good key: retried, not regenerated
+        first = self.fds.load_or_create_host_key()
+        calls = []
+        fake = _key_locked(builtins.open,
+                           lambda: PermissionError(13, "locked"), 2, calls)
+        with unittest.mock.patch("builtins.open", fake):
+            second = self.fds.load_or_create_host_key()
+        self.assertEqual(second, first)
+        self.assertEqual(len(calls), 3)  # 2 locked reads, then the good one
+
+    def test_persistently_locked_key_raises_and_keeps_file(self):
+        first = self.fds.load_or_create_host_key()
+        calls = []
+        fake = _key_locked(builtins.open,
+                           lambda: PermissionError(13, "locked"), None, calls)
+        with unittest.mock.patch("builtins.open", fake):
+            with self.assertRaises(PermissionError):
+                self.fds.load_or_create_host_key()
+        self.assertEqual(len(calls), 3)  # bounded: 1 attempt + 2 retries
+        with open(self.path, "rb") as fh:
+            self.assertEqual(fh.read(), first)  # never clobbered
+
+    def test_locked_corrupt_key_removal_retried_then_regenerated(self):
+        first = self.fds.load_or_create_host_key()
+        with open(self.path, "wb") as fh:
+            fh.write(b"short")  # corrupt
+        calls = []
+        fake = _key_locked(self.fds.os.unlink,
+                           lambda: PermissionError(13, "locked"), 2, calls)
+        with unittest.mock.patch.object(self.fds.os, "unlink", fake):
+            second = self.fds.load_or_create_host_key()
+        self.assertEqual(len(calls), 3)  # removal retried, then done
+        self.assertEqual(len(second), 32)
+        self.assertNotEqual(second, first)
+        with open(self.path, "rb") as fh:
+            self.assertEqual(fh.read(), second)  # regenerated and persisted
+
+    def test_undeletable_corrupt_key_fails_loudly(self):
+        self.fds.load_or_create_host_key()
+        with open(self.path, "wb") as fh:
+            fh.write(b"short")
+        calls = []
+        fake = _key_locked(self.fds.os.unlink,
+                           lambda: PermissionError(13, "locked"), None, calls)
+        with unittest.mock.patch.object(self.fds.os, "unlink", fake):
+            with self.assertRaises(RuntimeError):
+                self.fds.load_or_create_host_key()
+        # 2 passes x (1 attempt + 2 retries): bounded, then loud
+        self.assertEqual(len(calls), 6)
+        with open(self.path, "rb") as fh:
+            self.assertEqual(fh.read(), b"short")  # untouched, no loop
+
+    def test_locked_create_retried_then_established(self):
+        # no key yet; the O_EXCL create hits a transient lock twice
+        calls = []
+        fake = _key_locked(self.fds.os.open,
+                           lambda: PermissionError(13, "locked"), 2, calls)
+        with unittest.mock.patch.object(self.fds.os, "open", fake):
+            seed = self.fds.load_or_create_host_key()
+        self.assertEqual(len(seed), 32)
+        self.assertEqual(len(calls), 3)  # 2 locked creates, then the good one
+        with open(self.path, "rb") as fh:
+            self.assertEqual(fh.read(), seed)
 
 
 class HostKeyDirTests(unittest.TestCase):

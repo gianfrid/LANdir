@@ -14,9 +14,10 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Short bounded retries for Win32 sharing violations (AV scanner / indexer
-/// briefly holding a staged file). Mirrors landir.py's `_TEMP_RETRY_DELAYS`.
-const TEMP_RETRY_DELAYS: &[Duration] = &[
+/// Short bounded retries for Win32 sharing violations (AV scanner /
+/// indexer briefly holding a staged file, or the key file at startup).
+/// Mirrors landir.py's `_TEMP_RETRY_DELAYS`.
+pub(crate) const TEMP_RETRY_DELAYS: &[Duration] = &[
     Duration::from_millis(10),
     Duration::from_millis(20),
     Duration::from_millis(50),
@@ -395,7 +396,7 @@ fn rename_outcome(result: std::io::Result<()>) -> std::io::Result<bool> {
 /// Run `op`, retrying errors that `retryable` accepts, sleeping through
 /// `delays` in turn. Gives up (returning the last error) when the delays
 /// are exhausted or the error is not retryable.
-fn retry_on<T>(
+pub(crate) fn retry_on<T>(
     delays: &[Duration],
     retryable: impl Fn(&std::io::Error) -> bool,
     mut op: impl FnMut() -> std::io::Result<T>,
