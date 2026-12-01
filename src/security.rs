@@ -209,17 +209,167 @@ fn publish_with(tmp: &Path, target: &Path, delays: &[Duration]) -> std::io::Resu
         Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(_) => {
-            // Filesystem without hardlink support (e.g. vfat/exfat): fall
-            // back to a checked rename. The exists() race window is
-            // microscopic and the suffix re-roll in save_unique still
-            // guarantees uniqueness.
-            if target.exists() {
-                Ok(false)
-            } else {
-                rename_into_place_with(tmp, target, delays)
+            // Filesystem without hardlink support (e.g. vfat/exfat): a
+            // no-replace rename where the platform has one — closing
+            // the overwrite window SPEC rule 4 forbids — else the
+            // checked rename. The exists() race window that remains on
+            // filesystems with neither is a documented SPEC limitation;
+            // the suffix re-roll in save_unique still guarantees a
+            // free name.
+            match rename_noreplace_with(tmp, target, delays)? {
+                Some(published) => Ok(published),
+                None => {
+                    if target.exists() {
+                        Ok(false)
+                    } else {
+                        rename_into_place_with(tmp, target, delays)
+                    }
+                }
             }
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+mod linux_rename {
+    use std::ffi::{c_int, c_long, c_uint, CString};
+    use std::io;
+    use std::path::Path;
+
+    // No libc crate (AGENTS: no new dependency), and the container is
+    // musl-static, which does not export renameat2(3) — so this is the
+    // raw syscall(2) via an extern block (glibc and musl both export it;
+    // link verified on both targets). syscall() returns -1 and sets
+    // errno (never -errno): the errno is read via last_os_error().
+    const AT_FDCWD: c_int = -100;
+    const RENAME_NOREPLACE: c_uint = 1;
+    #[cfg(target_arch = "x86_64")]
+    const SYS_RENAMEAT2: c_long = 316;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_RENAMEAT2: c_long = 276;
+
+    extern "C" {
+        fn syscall(num: c_long, ...) -> c_long;
+    }
+
+    /// renameat2(RENAME_NOREPLACE): Ok(Some(true)) published,
+    /// Ok(Some(false)) name taken, Ok(None) unsupported here.
+    pub fn renameat2_noreplace(tmp: &Path, target: &Path) -> io::Result<Option<bool>> {
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        {
+            // no syscall number pinned for this arch: checked fallback
+            return Ok(None);
+        }
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let old = CString::new(tmp.as_os_str().as_bytes())
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in path"))?;
+            let new = CString::new(target.as_os_str().as_bytes())
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in path"))?;
+            let rc = unsafe {
+                syscall(
+                    SYS_RENAMEAT2,
+                    AT_FDCWD,
+                    old.as_ptr(),
+                    AT_FDCWD,
+                    new.as_ptr(),
+                    RENAME_NOREPLACE,
+                )
+            };
+            if rc == 0 {
+                Ok(Some(true))
+            } else {
+                map_errno(std::io::Error::last_os_error().raw_os_error().unwrap_or(0))
+            }
+        }
+    }
+
+    /// Pure errno mapping (unit-tested): EEXIST = taken (re-roll);
+    /// EINVAL / ENOSYS / EOPNOTSUPP = no no-replace support here
+    /// (checked-rename fallback); EACCES / EPERM = a transient lock;
+    /// anything else = a real failure (→ 500).
+    pub fn map_errno(e: i32) -> io::Result<Option<bool>> {
+        match e {
+            17 => Ok(Some(false)),       // EEXIST
+            22 | 38 | 95 => Ok(None),    // EINVAL, ENOSYS, EOPNOTSUPP
+            1 | 13 => Err(io::Error::from(io::ErrorKind::PermissionDenied)), // EPERM, EACCES
+            _ => Err(io::Error::from_raw_os_error(e)),
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod win_rename {
+    use std::io;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
+    const ERROR_SHARING_VIOLATION: u32 = 32;
+    const ERROR_FILE_EXISTS: u32 = 80;
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(src: *const u16, dst: *const u16, flags: u32) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    fn wide(p: &Path) -> Vec<u16> {
+        p.as_os_str().encode_wide().chain([0]).collect()
+    }
+
+    /// MoveFileExW with flags = 0 — no MOVEFILE_REPLACE_EXISTING, the
+    /// opposite of fs::rename (which passes that flag on Windows and
+    /// would clobber the target: the checked fallback's overwrite
+    /// window). Ok(Some(true)) published, Ok(Some(false)) name taken.
+    pub fn move_file_noreplace(tmp: &Path, target: &Path) -> io::Result<Option<bool>> {
+        let rc = unsafe { MoveFileExW(wide(tmp).as_ptr(), wide(target).as_ptr(), 0) };
+        if rc != 0 {
+            Ok(Some(true))
+        } else {
+            map_win_error(unsafe { GetLastError() })
+        }
+    }
+
+    /// Pure GetLastError mapping (unit-tested on the Windows leg). The
+    /// sharing violation is mapped explicitly: std's win32 decode does
+    /// not promise a PermissionDenied kind for it.
+    pub fn map_win_error(code: u32) -> io::Result<Option<bool>> {
+        match code {
+            ERROR_ALREADY_EXISTS | ERROR_FILE_EXISTS => Ok(Some(false)),
+            ERROR_SHARING_VIOLATION => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("MoveFileExW: sharing violation (win32 error {code})"),
+            )),
+            _ => Err(io::Error::from_raw_os_error(code as i32)),
+        }
+    }
+}
+
+/// One no-replace rename attempt: Ok(Some(true)) published,
+/// Ok(Some(false)) name taken, Ok(None) no no-replace rename on this
+/// platform/filesystem (the checked fallback below takes over).
+fn rename_noreplace_once(tmp: &Path, target: &Path) -> std::io::Result<Option<bool>> {
+    #[cfg(target_os = "linux")]
+    return linux_rename::renameat2_noreplace(tmp, target);
+    #[cfg(target_os = "windows")]
+    return win_rename::move_file_noreplace(tmp, target);
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    Ok(None)
+}
+
+/// No-replace rename with the same bounded transient-lock retry as the
+/// checked fallback: only PermissionDenied is retried, then the error
+/// is returned as Err (a real save failure, 500).
+fn rename_noreplace_with(
+    tmp: &Path,
+    target: &Path,
+    delays: &[Duration],
+) -> std::io::Result<Option<bool>> {
+    retry_on(delays, |e| e.kind() == ErrorKind::PermissionDenied, || {
+        rename_noreplace_once(tmp, target)
+    })
 }
 
 /// Checked-rename fallback. Ok(true) if published, Ok(false) if the name
@@ -582,6 +732,81 @@ mod tests {
                 .kind(),
             ErrorKind::PermissionDenied
         );
+    }
+
+    #[test]
+    #[cfg(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "aarch64"),
+        target_os = "windows"
+    ))]
+    fn rename_noreplace_publishes_and_refuses() {
+        // the real platform no-replace rename, un-mocked (renameat2 on
+        // Linux, MoveFileExW flags-0 on Windows)
+        let (d, real) = tmp_uploads("noreplace");
+        let tmp = stage_temp(&real, b"nr").unwrap();
+        assert_eq!(
+            rename_noreplace_with(&tmp, &real.join("nr.bin"), &[]).unwrap(),
+            Some(true)
+        );
+        assert_eq!(fs::read(d.join("nr.bin")).unwrap(), b"nr");
+        // a taken name is refused, never replaced
+        let tmp2 = stage_temp(&real, b"other").unwrap();
+        assert_eq!(
+            rename_noreplace_with(&tmp2, &real.join("nr.bin"), &[]).unwrap(),
+            Some(false)
+        );
+        assert_eq!(fs::read(d.join("nr.bin")).unwrap(), b"nr");
+        drop_temp_with(&tmp2, &[]).unwrap();
+    }
+
+    #[test]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    fn rename_noreplace_unsupported_here() {
+        // e.g. macOS: no no-replace rename reachable without a new
+        // crate, the checked rename remains the fallback
+        let (d, real) = tmp_uploads("nrsup");
+        let tmp = stage_temp(&real, b"x").unwrap();
+        assert_eq!(
+            rename_noreplace_with(&tmp, &real.join("x.bin"), &[]).unwrap(),
+            None
+        );
+        drop_temp_with(&tmp, &[]).unwrap();
+    }
+
+    #[test]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    fn renameat2_errno_mapping() {
+        assert_eq!(linux_rename::map_errno(17).unwrap(), Some(false)); // EEXIST: re-roll
+        assert_eq!(linux_rename::map_errno(22).unwrap(), None); // EINVAL (e.g. vfat)
+        assert_eq!(linux_rename::map_errno(38).unwrap(), None); // ENOSYS (old kernel)
+        assert_eq!(linux_rename::map_errno(95).unwrap(), None); // EOPNOTSUPP
+        // transient locks are retried by the caller, then fail as 500
+        assert_eq!(
+            linux_rename::map_errno(13).unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        ); // EACCES
+        assert_eq!(
+            linux_rename::map_errno(1).unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        ); // EPERM
+        // a real failure (disk full) propagates with its errno intact
+        assert_eq!(linux_rename::map_errno(28).unwrap_err().raw_os_error(), Some(28));
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn move_file_error_mapping() {
+        assert_eq!(win_rename::map_win_error(183).unwrap(), Some(false)); // ERROR_ALREADY_EXISTS
+        assert_eq!(win_rename::map_win_error(80).unwrap(), Some(false)); // ERROR_FILE_EXISTS
+        assert_eq!(
+            win_rename::map_win_error(32).unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        ); // ERROR_SHARING_VIOLATION: retried, then 500
+        assert_eq!(
+            win_rename::map_win_error(5).unwrap_err().raw_os_error(),
+            Some(5)
+        ); // ERROR_ACCESS_DENIED: a real failure
     }
 
     #[test]

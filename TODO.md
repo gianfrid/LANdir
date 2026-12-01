@@ -6,23 +6,6 @@ From the review of save-race-1 (514d0a4). Accepted deviation, not a
 backlog item: Rust's staged-temp cleanup is silent where Python emits an
 event (no ActivityLog in the security layer) — diagnostics-only.
 
-- **save-race-2** — Close, or formally accept, the checked-rename
-  fallback's overwrite window. The no-hardlink fallback
-  (`_rename_into_place` / `rename_into_place_with`) checks `exists()`
-  and then renames; if a concurrent same-name upload claims the target
-  inside that window, the rename silently replaces it — violating SPEC
-  rule 4's exclusivity there. Pre-existing, not worsened by save-race-1,
-  but note the asymmetry the fix introduced: the collision mapping only
-  fires where the platform refuses to replace, which POSIX never does,
-  and Rust's `fs::rename` uses `MOVEFILE_REPLACE_EXISTING` on Windows,
-  so the new `AlreadyExists` branch is dead code for regular files.
-  Plan should evaluate a no-replace rename — `renameat2`
-  (`RENAME_NOREPLACE`) via ctypes on Linux, `MoveFileExW` without
-  `MOVEFILE_REPLACE_EXISTING` via an extern block in Rust (no new
-  crate) — and where neither exists (vfat/exfat, the very filesystems
-  that trigger the fallback) either close the window another way or
-  document it as a SPEC accepted limitation. landir.py first with a
-  test, then Rust per AGENTS.md.
 - **save-race-3** — Startup hardening: don't let a transient Win32 lock
   kill encrypted mode. Correction from the save-race-1 review (which
   wrongly claimed an unhandled traceback): the corrupt-key unlink in

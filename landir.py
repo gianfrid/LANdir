@@ -24,6 +24,7 @@ memory, so a cap bounds the memory an upload can cost).
 
 import argparse
 import base64
+import errno
 import hashlib
 import hmac
 import json
@@ -38,6 +39,13 @@ import threading
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# renameat2(RENAME_NOREPLACE) on Linux closes the checked-rename
+# fallback's overwrite window (SPEC rule 4); a bare python3 may lack it
+try:
+    import ctypes
+except ImportError:
+    ctypes = None
 from urllib.parse import unquote
 
 
@@ -1245,6 +1253,80 @@ def _rename_into_place(tmp: str, target: str) -> bool:
             time.sleep(delay)
 
 
+# renameat2(2) resolved lazily from libc; False once we know it is not
+# there (e.g. musl does not export it). Per-filesystem rejection
+# (EINVAL from vfat/exfat) is not cached: it is per-mount, so it is
+# reported per call instead.
+_RENAMEAT2 = None
+_AT_FDCWD = -100       # AT_FDCWD: path is relative to the process cwd
+_RENAME_NOREPLACE = 1  # renameat2 flag: EEXIST instead of replacing
+
+
+def _renameat2():
+    """Resolve libc's renameat2 once (Linux only); False if absent."""
+    global _RENAMEAT2
+    if _RENAMEAT2 is None:
+        _RENAMEAT2 = False
+        if ctypes is not None and sys.platform == "linux":
+            try:
+                libc = ctypes.CDLL(None, use_errno=True)
+                _RENAMEAT2 = libc.renameat2
+                _RENAMEAT2.argtypes = [ctypes.c_int, ctypes.c_char_p,
+                                       ctypes.c_int, ctypes.c_char_p,
+                                       ctypes.c_uint]
+                _RENAMEAT2.restype = ctypes.c_int
+            except (AttributeError, OSError):
+                _RENAMEAT2 = False
+    return _RENAMEAT2
+
+
+def _rename_noreplace_once(tmp, target):
+    """One no-replace rename attempt: True if published, False if the
+    name is taken, None if the platform/filesystem cannot do a
+    no-replace rename (the caller falls back to the checked rename).
+
+    On Windows os.rename already refuses to replace (CPython passes
+    flags 0 to MoveFileExW); on Linux renameat2(RENAME_NOREPLACE) does;
+    other POSIX systems have none reachable from the stdlib. Any other
+    failure raises (a PermissionError is the transient lock retried by
+    _rename_noreplace).
+    """
+    if sys.platform == "win32":
+        try:
+            os.rename(tmp, target)
+            return True
+        except FileExistsError:
+            return False
+    fn = _renameat2()
+    if fn is False:
+        return None
+    rc = fn(_AT_FDCWD, os.fsencode(tmp), _AT_FDCWD, os.fsencode(target),
+            _RENAME_NOREPLACE)
+    if rc == 0:
+        return True
+    e = ctypes.get_errno()
+    if e == errno.EEXIST:
+        return False
+    if e in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP):
+        return None
+    raise OSError(e, os.strerror(e), tmp, None, target)
+
+
+def _rename_noreplace(tmp, target):
+    """No-replace rename with the same bounded transient-lock retry as
+    _rename_into_place: PermissionError is retried briefly, then raised
+    (a real save failure, 500); only the attempt's True/False/None
+    outcome escapes.
+    """
+    for delay in (*_TEMP_RETRY_DELAYS, None):
+        try:
+            return _rename_noreplace_once(tmp, target)
+        except PermissionError:
+            if delay is None:
+                raise
+            time.sleep(delay)
+
+
 def _publish(tmp: str, target: str) -> bool:
     """Publish a staged file under its final name; False if already taken.
 
@@ -1258,9 +1340,15 @@ def _publish(tmp: str, target: str) -> bool:
     except FileExistsError:
         return False
     except OSError:
-        # Filesystem without hardlink support (e.g. vfat/exfat): fall back
-        # to a checked rename. The exists() race window is microscopic and
-        # the suffix re-roll in save_unique still guarantees uniqueness.
+        # Filesystem without hardlink support (e.g. vfat/exfat): a
+        # no-replace rename where the platform has one — closing the
+        # overwrite window SPEC rule 4 forbids — else the checked rename.
+        # The exists() race window that remains on filesystems with
+        # neither is a documented SPEC limitation; the suffix re-roll in
+        # save_unique still guarantees a free name.
+        outcome = _rename_noreplace(tmp, target)
+        if outcome is not None:
+            return outcome
         if os.path.exists(target):
             return False
         return _rename_into_place(tmp, target)

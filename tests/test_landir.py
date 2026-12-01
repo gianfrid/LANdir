@@ -1344,47 +1344,93 @@ class SaveRaceTests(unittest.TestCase):
                 self.fds._stage_temp(b"data")
         self.assertEqual(cm.exception.errno, 28)
 
-    def test_fallback_rename_name_taken_rerolls(self):
-        # no hardlinks (e.g. vfat), and the target appears in the window
-        # between the exists() check and the rename: re-roll, not a 500
+    def test_fallback_noreplace_name_taken_rerolls(self):
+        # no hardlinks (e.g. vfat), and the no-replace rename says the
+        # target is taken: re-roll, not a 500
         tmp = self.fds._stage_temp(b"x")
         target = os.path.join(self.tmp.name, "taken.bin")
         link = _staging_only(self.fds.os.link, lambda: OSError(18, "EXDEV"))
-        rename = _staging_only(self.fds.os.rename,
-                               lambda: FileExistsError(17, "exists"))
         with unittest.mock.patch.object(self.fds.os, "link", link), \
-                unittest.mock.patch.object(self.fds.os, "rename", rename):
+                unittest.mock.patch.object(self.fds, "_rename_noreplace_once",
+                                           lambda tmp, target: False):
             self.assertFalse(self.fds._publish(tmp, target))
         self.assertFalse(os.path.exists(target))
         self.fds._drop_temp(tmp)
 
-    def test_fallback_rename_locked_retries_then_raises(self):
+    def test_fallback_noreplace_locked_retries_then_raises(self):
         # a lock that never clears: nothing published, so it is a real
         # server-side failure (500), and the attempts are bounded
         tmp = self.fds._stage_temp(b"x")
         target = os.path.join(self.tmp.name, "locked.bin")
         calls = []
         link = _staging_only(self.fds.os.link, lambda: OSError(18, "EXDEV"))
-        rename = _staging_only(self.fds.os.rename,
-                               lambda: PermissionError(13, "locked"), calls)
+        noreplace = _staging_only(self.fds._rename_noreplace_once,
+                                  lambda: PermissionError(13, "locked"), calls)
         with unittest.mock.patch.object(self.fds.os, "link", link), \
-                unittest.mock.patch.object(self.fds.os, "rename", rename):
+                unittest.mock.patch.object(self.fds, "_rename_noreplace_once",
+                                           noreplace):
             with self.assertRaises(PermissionError):
                 self.fds._publish(tmp, target)
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 3)  # 1 attempt + 2 retries, then stop
         self.assertFalse(os.path.exists(target))
         self.fds._drop_temp(tmp)
 
-    def test_fallback_rename_transient_lock_then_published(self):
+    def test_fallback_noreplace_transient_lock_then_published(self):
         tmp = self.fds._stage_temp(b"fallback")
         target = os.path.join(self.tmp.name, "ok.bin")
         link = _staging_only(self.fds.os.link, lambda: OSError(18, "EXDEV"))
-        rename = _fail_then_ok(self.fds.os.rename,
-                               lambda: PermissionError(13, "locked"), 1)
+        noreplace = _fail_then_ok(self.fds._rename_noreplace_once,
+                                  lambda: PermissionError(13, "locked"), 1)
         with unittest.mock.patch.object(self.fds.os, "link", link), \
-                unittest.mock.patch.object(self.fds.os, "rename", rename):
+                unittest.mock.patch.object(self.fds, "_rename_noreplace_once",
+                                           noreplace):
             self.assertTrue(self.fds._publish(tmp, target))
         self.assertEqual(self.read("ok.bin"), b"fallback")
+
+    def test_fallback_noreplace_unsupported_checked_rename(self):
+        # platform/filesystem without a no-replace rename (e.g. macOS,
+        # or a Linux mount answering EINVAL): the checked rename still
+        # publishes — and still refuses a taken name
+        link = _staging_only(self.fds.os.link, lambda: OSError(18, "EXDEV"))
+        tmp = self.fds._stage_temp(b"checked")
+        free = os.path.join(self.tmp.name, "free.bin")
+        taken = os.path.join(self.tmp.name, "taken.bin")
+        open(taken, "wb").write(b"old")
+        with unittest.mock.patch.object(self.fds.os, "link", link), \
+                unittest.mock.patch.object(self.fds, "_rename_noreplace_once",
+                                           lambda tmp, target: None):
+            self.assertTrue(self.fds._publish(tmp, free))
+        self.assertEqual(self.read("free.bin"), b"checked")
+        self.fds._drop_temp(tmp)
+        tmp = self.fds._stage_temp(b"again")
+        with unittest.mock.patch.object(self.fds.os, "link", link), \
+                unittest.mock.patch.object(self.fds, "_rename_noreplace_once",
+                                           lambda tmp, target: None):
+            self.assertFalse(self.fds._publish(tmp, taken))
+        self.assertEqual(self.read("taken.bin"), b"old")  # not replaced
+        self.fds._drop_temp(tmp)
+
+    @unittest.skipUnless(sys.platform in ("linux", "win32"),
+                         "needs a platform no-replace rename")
+    def test_rename_noreplace_publishes_and_refuses(self):
+        # the real platform no-replace rename, un-patched (renameat2 on
+        # Linux, os.rename's flags-0 MoveFileExW on Windows)
+        tmp = self.fds._stage_temp(b"real")
+        target = os.path.join(self.tmp.name, "real.bin")
+        self.assertTrue(self.fds._rename_noreplace(tmp, target))
+        self.assertEqual(self.read("real.bin"), b"real")
+        tmp2 = self.fds._stage_temp(b"other")
+        self.assertFalse(self.fds._rename_noreplace(tmp2, target))
+        self.assertEqual(self.read("real.bin"), b"real")  # untouched
+        self.fds._drop_temp(tmp2)
+
+    @unittest.skipUnless(sys.platform == "darwin",
+                         "macOS: no stdlib-reachable no-replace rename")
+    def test_rename_noreplace_unsupported_on_macos(self):
+        tmp = self.fds._stage_temp(b"m")
+        self.assertIsNone(
+            self.fds._rename_noreplace(tmp, os.path.join(self.tmp.name, "m.bin")))
+        self.fds._drop_temp(tmp)
 
 
 class SaveFailureStatusTests(ServerTestBase):
@@ -1398,6 +1444,10 @@ class SaveFailureStatusTests(ServerTestBase):
             unittest.mock.patch.object(
                 self.fds.os, "link",
                 _staging_only(os.link, lambda: OSError(18, "EXDEV"))),
+            unittest.mock.patch.object(
+                self.fds, "_rename_noreplace_once",
+                _staging_only(self.fds._rename_noreplace_once,
+                              lambda: PermissionError(13, "locked"))),
             unittest.mock.patch.object(
                 self.fds.os, "rename",
                 _staging_only(os.rename, lambda: PermissionError(13, "locked"))),
