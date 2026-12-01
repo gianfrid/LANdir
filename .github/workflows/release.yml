@@ -131,6 +131,45 @@ jobs:
           gh release create "$TAG" "${flags[@]}" --generate-notes "$APPIMG" \
             || gh release upload "$TAG" "$APPIMG" --clobber
 
+  # Windows desktop zip for the same v* tags. The bundle is unsigned (no
+  # code-signing certificate is configured): SmartScreen will warn on
+  # first run — stated in the release notes, never fixed silently.
+  # Default `run:` shell on windows-latest is PowerShell, so the bash
+  # script steps get an explicit shell.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Fetch packages
+        working-directory: app
+        shell: bash
+        run: flutter pub get
+
+      - name: Build Windows zip
+        shell: bash
+        run: bash scripts/build-windows.sh
+
+      # Same race-tolerant create-or-upload as the other artifact jobs.
+      - name: Attach Windows zip to release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ZIP=landir-windows-x64.zip
+          flags=()
+          if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "${flags[@]}" --generate-notes "$ZIP" \
+            || gh release upload "$TAG" "$ZIP" --clobber
+
   # Version-pinned multi-arch container image: one manifest list per tag
   # (amd64 + arm64 under qemu, as the arm64 container was built before),
   # next to rolling.yml's moving :latest/:rolling (amd64-only, per push).

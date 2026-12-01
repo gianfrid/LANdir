@@ -12,13 +12,6 @@ version-pinned image tag, a Windows exe artifact, a macOS dmg artifact,
 aligned version strings, and release notes. `release.yml` has never run
 (no `v*` tag exists yet), so the first tag is a live-fire run.
 
-- **release-3** — Windows exe release artifact: `scripts/build-windows.sh`
-  (`flutter build windows --release`, zip the bundle as
-  `landir-windows-x64.zip`) + a `windows` job in `release.yml` on
-  `windows-latest` attaching it to the tag release (same
-  create-or-upload race-tolerant pattern as the APK/AppImage jobs).
-  Unsigned — no code-signing cert configured; note it in the release
-  notes.
 - **release-4** — macOS dmg release artifact: `scripts/build-dmg.sh`
   (`flutter build macos --release`, package the app bundle into a dmg
   via create-dmg, `landir-macos.dmg`) + a `macos` job in `release.yml`
