@@ -33,7 +33,7 @@ Download links for this release:
 - **macOS dmg** (Apple Silicon, arm64) — attached below, **ad-hoc
   signed**: Gatekeeper shows a notice on first open — right-click the
   app and choose "Open". Configuring the Apple Developer secrets (see
-  the README's macOS signing section) and re-running the workflow on
+  the macOS dmg signing section in RELEASES.md) and re-running the workflow on
   the tag replaces it with a signed, notarized dmg.
 
 All artifacts are also built from the same tag: `git checkout v0.1.0`

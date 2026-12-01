@@ -7,6 +7,8 @@ This file contains project-specific instructions and guidelines for coding agent
 Project documentation has been split into separate files following best practices:
 
 - **[README.md](README.md)** — Project overview, layout, and running instructions (user-facing documentation)
+- **[BUILD.md](BUILD.md)** — Building every host from source; what CI runs
+- **[RELEASES.md](RELEASES.md)** — Distribution channels: rolling builds, v* release artifacts, signing
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — Technical architecture details and design decisions
 - **[SPEC.md](SPEC.md)** — Security rules, testing procedures, and conventions
 
@@ -22,5 +24,7 @@ For complete project context, read README.md, ARCHITECTURE.md, and SPEC.md.
 ## See Also
 
 - [README.md](README.md)
+- [BUILD.md](BUILD.md)
+- [RELEASES.md](RELEASES.md)
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [SPEC.md](SPEC.md)

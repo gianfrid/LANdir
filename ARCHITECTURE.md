@@ -82,7 +82,7 @@ One Flutter/Dart codebase for Android, iOS, Linux, macOS, and Windows desktop (s
 [ADR 0001](docs/adr/0001-flutter-multiplatform.md) for why). Layout:
 
 - **`app/lib/src/core/` — pure Dart, no Flutter imports**, testable on the
-  host machine with `dart test`. HTTP server on `dart:io` `HttpServer`
+  host machine with `flutter test test/core/` (no device needed). HTTP server on `dart:io` `HttpServer`
   directly (no middleware), ports of `safe_name` / `download_lookup`,
   byte-level multipart parser, `FileSink` interface, static HTML page.
   Tested byte-identical against golden vectors exported from `landir.py`
@@ -106,5 +106,7 @@ One Flutter/Dart codebase for Android, iOS, Linux, macOS, and Windows desktop (s
 ## See Also
 
 - [README.md](README.md) — Project overview and running instructions
+- [BUILD.md](BUILD.md) — Building from source and CI
+- [RELEASES.md](RELEASES.md) — Distribution channels and release artifacts
 - [SPEC.md](SPEC.md) — Security rules, testing, and conventions
 - [GLOSSARY.md](GLOSSARY.md) — Project terminology

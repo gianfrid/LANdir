@@ -12,6 +12,10 @@ app).
 
 > **Warning: LAN-only tool.** Secret mode is on by default (random token URL); pass `--insecure` only on a trusted LAN. There is no upload size limit by default (pass `--max-upload BYTES` to reject larger uploads with 413). Never expose it to the internet — bind it to your local network only.
 
+**Downloads:** every `v*` tag publishes a signed APK, AppImage, Windows zip,
+macOS dmg, and a multi-arch container image; a rolling channel tracks every
+push — see [RELEASES.md](RELEASES.md).
+
 ## Scope
 
 **Goal:** a universal shared directory for the local network. Any device that
@@ -49,12 +53,8 @@ python3 landir.py [--port PORT] [--dir UPLOADS_DIR] [--insecure | --encrypt]
 ```
 
 Both CLI hosts run on Linux, macOS, and Windows; CI runs each test suite
-plus an end-to-end socket smoke of both hosts (`scripts/ci_smoke.py`) on
-`ubuntu-latest` and `windows-latest` on every push, so a platform
-regression fails the build; the same macOS legs run in a weekly scheduled
-workflow (`.github/workflows/macos.yml`, also manually dispatchable), so
-scarce macos-latest runners cannot delay the per-push pipeline. (The
-container image below is
+plus an end-to-end socket smoke of both hosts on every push (details in
+[BUILD.md](BUILD.md)). (The container image below is
 Linux-only. On Windows there is no stdlib `curses`, so the server runs in
 plain log mode; the QR/stdout output is forced to UTF-8 there.)
 
@@ -98,87 +98,17 @@ no shell/libc/package manager, runs as UID 65532):
 podman pull ghcr.io/gianfrid/landir:latest
 # docker pull ghcr.io/gianfrid/landir:latest   # also works
 
-# or build it yourself from the Containerfile
-podman build -f Containerfile -t landir .
-# docker build -f Containerfile -t landir .   # also works
-
 # run (-it attaches a TTY so Ctrl+C stops the server; uploads persist to
 # ./uploads on the host)
 podman run --rm -it -p 8000:8000 -v ./uploads:/app/uploads ghcr.io/gianfrid/landir:latest
 # open http://<host-ip>:8000/
+
+# or build the image yourself from the Containerfile — see BUILD.md
 ```
 
-Image tags: `latest` / `:rolling` are rebuilt on every push (amd64), and
-each `v*` tag publishes a version-pinned multi-arch image —
-`:0.1.0`-style tags and the matching `:<major>.<minor>` tag serve both
-amd64 and arm64 from one manifest. `podman pull
-ghcr.io/gianfrid/landir:latest` always gets the newest amd64 build (old
-digests stay pullable by sha).
-
-### Rolling builds (always the newest, previous one replaced)
-
-Every push to `slop` publishes under fixed moving names (see
-`.github/workflows/rolling.yml`):
-
-- **Image:** `ghcr.io/gianfrid/landir:latest` and `:rolling` (amd64) are
-  re-pushed on each build and smoke-tested.
-- **APK:** attached to the persistent **rolling** GitHub Release as
-  `landir-arm64.apk` (asset replaced on each build). Add the app to Obtanium
-  with one tap — it will track that release's APK automatically:
-
-  [![Get it on Obtanium](https://raw.githubusercontent.com/ImranR98/Obtanium/main/assets/get-it-on-obtanium.png)](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2520%2522gianfrid.landir%2522%252C%2520%2522url%2522%253A%2520%2522https%253A%252F%252Fgithub.com%252Fgianfrid%252Flandir%2522%252C%2520%2522author%2522%253A%2520%2522gianfrid%2522%252C%2520%2522name%2522%253A%2520%2522LANdir%2522%252C%2520%2522additionalSettings%2522%253A%2520%2522%257B%255C%2522useLatestAssetDateAsReleaseDate%255C%2522%253A%2520true%252C%255C%2522releaseDateAsVersion%255C%2522%253A%2520true%257D%2522%257D)
-
-  The link pre-configures Obtanium to take the version from the newest asset
-  upload date (the rolling tag and title never change, so the APK's upload
-  timestamp — shown as a unix version string — is what makes updates detectable).
-
-### Release artifacts (v* tags)
-
-Pushing a `v*` tag runs `.github/workflows/release.yml` and publishes a
-GitHub Release (notes from [CHANGELOG.md](CHANGELOG.md)) with:
-
-- **Signed APK** (Android arm64) — built with the release keystore
-  (secrets `ANDROID_KEYSTORE_*`; a missing secret fails the build
-  rather than shipping a debug-signed APK).
-- **AppImage** (Linux x64) — `landir-x86_64.AppImage`.
-- **Windows zip** (x64) — `landir-windows-x64.zip`, unsigned (no
-  code-signing certificate yet): SmartScreen warns on first run.
-- **macOS dmg** (Apple Silicon) — `landir-macos.dmg`, ad-hoc signed
-  until the Apple Developer secrets are configured; see
-  [macOS dmg signing](#macos-dmg-signing-optional).
-- **Container image** — `ghcr.io/gianfrid/landir:<version>` and
-  `:<major>.<minor>` as one multi-arch manifest (amd64 + arm64),
-  smoke-tested; e.g. `:0.1.0` and `:0.1` for `v0.1.0`.
-- **`landir.py`** — served by the tag itself:
-  `https://github.com/gianfrid/LANdir/raw/<tag>/landir.py`.
-
-`alpha`/`beta`/`rc` tags publish as prereleases. Re-running the workflow
-on an existing tag (`gh workflow run release.yml --ref <tag>`)
-rebuilds and re-attaches every artifact from that tag's sources.
-
-### macOS dmg signing (optional)
-
-The macOS dmg attached to `v*` releases is built by
-`.github/workflows/release.yml`. Without Apple Developer secrets it is
-ad-hoc signed: it runs, but Gatekeeper shows a notice on first open —
-right-click the app and choose **Open** to bypass it. To ship a dmg with
-no notice instead, configure all five of these repository secrets:
-
-- `APPLE_CERT_P12_BASE64` — your *Developer ID Application* certificate
-  exported from Keychain Access as a `.p12`, then base64-encoded
-  (`base64 -i certificate.p12`).
-- `APPLE_CERT_PASSWORD` — the `.p12` export password.
-- `APPLE_ID` — the Apple ID of the developer account.
-- `APPLE_APP_PASSWORD` — an app-specific password created at
-  appleid.apple.com (notarization API; not the account password).
-- `APPLE_TEAM_ID` — the team ID (10-character prefix of the Developer ID).
-
-The job then signs with the Developer ID and notarizes + staples the
-dmg automatically. Half-configured secrets fail the job loudly (a
-mistake, not a choice). Secrets can be configured at any time — re-run
-the workflow on an existing tag
-(`gh workflow run release.yml --ref v0.1.0`) to backfill the release
-with a notarized dmg.
+Image tags in short: `latest` / `rolling` are moving tags rebuilt on every
+push (amd64); each `v*` tag publishes a version-pinned multi-arch image
+(amd64 + arm64) — the full policy is in [RELEASES.md](RELEASES.md).
 
 ### Publishing on a different host port
 
@@ -220,63 +150,24 @@ only front it with software you trust on a network you trust.
 > `--url` exists only in the Rust implementation (the one the container
 > ships). `landir.py` and the Flutter app are not run behind a port mapping.
 
-## Rust build (local)
-
-The Rust implementation (`src/`, Cargo project) is the same server as
-`landir.py`, built on axum/tokio. Unlike the Python file it is distributed
-as a container image, so it uses crates (versions pinned in `Cargo.lock`).
-
-```bash
-cargo build --release   # native binary
-cargo test              # unit + in-process endpoint tests (no sockets)
-# static musl binary for distroless:
-cargo build --release --target x86_64-unknown-linux-musl
-```
-
 ## Flutter app (Android / iOS / Linux / macOS / Windows)
 
 The `app/` directory is a Flutter project implementing the host server (role #1)
 and client (role #2) for Android, iOS, Linux, macOS, and Windows desktop. The security-critical
 core (`app/lib/src/core/`) is pure Dart, tested against golden vectors exported
-from `landir.py` via `scripts/export_golden.py`.
+from `landir.py` via `scripts/export_golden.py`. Build and run commands live in
+[BUILD.md](BUILD.md).
 
 **App = secure path; browser = documented plaintext.** Every host has an
-**encryption mode**: in the app it is a persisted toggle (default on); on the
-CLI hosts (`landir.py`, Rust) it is the opt-in `--encrypt` flag (default off).
-With it on, the QR carries a long-term X25519 host key (`#k=`) and nothing
-else gates access — no request token, no Secret URL mode: only a LANdir app
-client can connect (the host's startup output says so), and files are not
-readable — or writable — without the key (every plaintext route answers 404;
-see
-[docs/design/001-qr-paired-app-encryption.md](docs/design/001-qr-paired-app-encryption.md),
-[ADR 0003](docs/adr/0003-sealed-app-endpoints.md) and
-[ADR 0004](docs/adr/0004-cli-encrypted-mode.md)). Browsers cannot use
-encrypted mode at all — encryption is not possible in a browser over plain
-HTTP — so with the mode on a browser only sees 404s. Turn the mode off and the
-host becomes a keyless plaintext server — anyone with the URL, browsers
-included, can connect, and Secret URL mode controls the token path again.
-
-```bash
-cd app
-flutter pub get
-dart run build_runner build --delete-conflicting-outputs   # regenerate Riverpod providers
-dart test test/core/                                        # pure-Dart core tests (no device)
-flutter test                                                # widget tests
-flutter analyze
-
-# Run on a connected device or desktop:
-flutter run                       # debug build
-flutter run -d linux              # Linux desktop
-flutter run -d macos              # macOS desktop
-flutter run -d windows            # Windows desktop
-
-# Release builds:
-flutter build apk --release       # Android (sideload; debug-signed until a release key is configured)
-flutter build ios --release       # iOS (requires Xcode + Apple Developer account)
-flutter build linux --release     # Linux desktop bundle
-flutter build macos --release     # macOS desktop bundle (requires Xcode; signing/notarization for distribution)
-flutter build windows --release   # Windows desktop bundle (requires MSVC + Windows SDK)
-```
+**encryption mode** — in the app it is a persisted toggle (default on); on
+the CLI hosts (`landir.py`, Rust) it is the opt-in `--encrypt` flag
+(default off). With the mode on, only a LANdir app client can connect —
+every plaintext route answers 404, browsers included — and files are
+neither readable nor writable without the key; with the mode off, anyone
+with the URL, browsers included, can connect, and Secret URL mode controls
+the token path again. The full mechanics and the wire protocol are in the
+**Encrypted mode** paragraph under [Running](#running) above and in
+[ADR 0004](docs/adr/0004-cli-encrypted-mode.md).
 
 See [GLOSSARY.md](GLOSSARY.md) for terminology.
 
@@ -284,6 +175,11 @@ See [GLOSSARY.md](GLOSSARY.md) for terminology.
 
 ## See Also
 
+- [RELEASES.md](RELEASES.md) — Distribution channels: rolling builds, v* release artifacts, signing
+- [BUILD.md](BUILD.md) — Building from source and CI
+- [CHANGELOG.md](CHANGELOG.md) — What shipped, per release
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Technical architecture details and design decisions
+- [SPEC.md](SPEC.md) — Security rules, testing procedures, and conventions
 - [GLOSSARY.md](GLOSSARY.md) — Project terminology
 
 ## License

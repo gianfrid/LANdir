@@ -54,4 +54,6 @@ Check the uploads directory after each case. Kill the server afterwards.
 ## See Also
 
 - [README.md](README.md) — Project overview and running instructions
+- [BUILD.md](BUILD.md) — Building from source and CI
+- [RELEASES.md](RELEASES.md) — Distribution channels and release artifacts
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Technical architecture details
