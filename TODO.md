@@ -12,10 +12,6 @@ version-pinned image tag, a Windows exe artifact, a macOS dmg artifact,
 aligned version strings, and release notes. `release.yml` has never run
 (no `v*` tag exists yet), so the first tag is a live-fire run.
 
-- **release-6** — Pre-tag hygiene: regenerate `SBOM.spdx.json` if stale
-  (`cargo sbom`), `cargo audit` clean, README "release artifacts"
-  section listing what a `v*` tag publishes, all suites + smoke green
-  on ubuntu/macos/windows.
 - **release-7** — Cut the release: push tag `v0.1.0`, watch
   `release.yml` end-to-end (first live run), verify all assets on the
   GitHub Release and `ghcr.io/<owner>/landir:0.1.0` pulls and smoke-passes;

@@ -132,6 +132,30 @@ Every push to `slop` publishes under fixed moving names (see
   upload date (the rolling tag and title never change, so the APK's upload
   timestamp — shown as a unix version string — is what makes updates detectable).
 
+### Release artifacts (v* tags)
+
+Pushing a `v*` tag runs `.github/workflows/release.yml` and publishes a
+GitHub Release (notes from [CHANGELOG.md](CHANGELOG.md)) with:
+
+- **Signed APK** (Android arm64) — built with the release keystore
+  (secrets `ANDROID_KEYSTORE_*`; a missing secret fails the build
+  rather than shipping a debug-signed APK).
+- **AppImage** (Linux x64) — `landir-x86_64.AppImage`.
+- **Windows zip** (x64) — `landir-windows-x64.zip`, unsigned (no
+  code-signing certificate yet): SmartScreen warns on first run.
+- **macOS dmg** (Apple Silicon) — `landir-macos.dmg`, ad-hoc signed
+  until the Apple Developer secrets are configured; see
+  [macOS dmg signing](#macos-dmg-signing-optional).
+- **Container image** — `ghcr.io/gianfrid/landir:<version>` and
+  `:<major>.<minor>` as one multi-arch manifest (amd64 + arm64),
+  smoke-tested; e.g. `:0.1.0` and `:0.1` for `v0.1.0`.
+- **`landir.py`** — served by the tag itself:
+  `https://github.com/gianfrid/LANdir/raw/<tag>/landir.py`.
+
+`alpha`/`beta`/`rc` tags publish as prereleases. Re-running the workflow
+on an existing tag (`gh workflow run release.yml --ref <tag>`)
+rebuilds and re-attaches every artifact from that tag's sources.
+
 ### macOS dmg signing (optional)
 
 The macOS dmg attached to `v*` releases is built by
