@@ -12,10 +12,6 @@ version-pinned image tag, a Windows exe artifact, a macOS dmg artifact,
 aligned version strings, and release notes. `release.yml` has never run
 (no `v*` tag exists yet), so the first tag is a live-fire run.
 
-- **release-5** — Release notes: add `CHANGELOG.md` (0.1.0 entry) and
-  have `release.yml` use it instead of bare `--generate-notes`; mention
-  the five artifacts (landir.py via the tag/raw URL, AppImage, container
-  image `:0.1.0`, windows zip, macOS dmg, plus the signed APK).
 - **release-6** — Pre-tag hygiene: regenerate `SBOM.spdx.json` if stale
   (`cargo sbom`), `cargo audit` clean, README "release artifacts"
   section listing what a `v*` tag publishes, all suites + smoke green

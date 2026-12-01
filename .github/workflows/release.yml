@@ -89,7 +89,8 @@ jobs:
           APK=app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           flags=()
           if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" "${flags[@]}" --generate-notes "$APK" \
+          gh release create "$TAG" "${flags[@]}" --title "$TAG" \
+            --notes-file CHANGELOG.md "$APK" \
             || gh release upload "$TAG" "$APK" --clobber
 
   # Linux desktop AppImage for the same v* tags. The release job may finish
@@ -128,7 +129,8 @@ jobs:
           APPIMG=landir-x86_64.AppImage
           flags=()
           if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" "${flags[@]}" --generate-notes "$APPIMG" \
+          gh release create "$TAG" "${flags[@]}" --title "$TAG" \
+            --notes-file CHANGELOG.md "$APPIMG" \
             || gh release upload "$TAG" "$APPIMG" --clobber
 
   # Windows desktop zip for the same v* tags. The bundle is unsigned (no
@@ -167,7 +169,8 @@ jobs:
           ZIP=landir-windows-x64.zip
           flags=()
           if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" "${flags[@]}" --generate-notes "$ZIP" \
+          gh release create "$TAG" "${flags[@]}" --title "$TAG" \
+            --notes-file CHANGELOG.md "$ZIP" \
             || gh release upload "$TAG" "$ZIP" --clobber
 
   # macOS desktop dmg for the same v* tags (arm64 — Apple Silicon runner).
@@ -253,7 +256,8 @@ jobs:
           DMG=landir-macos.dmg
           flags=()
           if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" "${flags[@]}" --generate-notes "$DMG" \
+          gh release create "$TAG" "${flags[@]}" --title "$TAG" \
+            --notes-file CHANGELOG.md "$DMG" \
             || gh release upload "$TAG" "$DMG" --clobber
 
   # Version-pinned multi-arch container image: one manifest list per tag
