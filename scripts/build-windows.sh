@@ -22,8 +22,10 @@ if [ ! -f "$BUNDLE/landir_app.exe" ]; then
 fi
 
 # Compress-Archive (PowerShell is guaranteed on the runner; zip/7z are
-# not). Get-ChildItem + -Path sidesteps Compress-Archive's wildcard /
-# forward-slash quirks.
-powershell -NoProfile -Command "Compress-Archive -Path (Get-ChildItem '$BUNDLE') -DestinationPath 'landir-windows-x64.zip' -Force"
+# not). .FullName matters: the Get-ChildItem objects themselves
+# stringify to their bare Name ("data"), which Compress-Archive then
+# resolves against the working directory — the first live v0.1.0 run
+# failed exactly there; .FullName hands it absolute paths instead.
+powershell -NoProfile -Command "Compress-Archive -Path (Get-ChildItem '$BUNDLE').FullName -DestinationPath 'landir-windows-x64.zip' -Force"
 
 echo "Windows zip written to $(pwd)/landir-windows-x64.zip"
