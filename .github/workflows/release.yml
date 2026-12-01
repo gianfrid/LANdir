@@ -1,7 +1,8 @@
-# On a v* tag: build the release APK and Linux AppImage and attach them to
-# a GitHub Release, so they are publicly downloadable without a login (run
-# artifacts expire and are login-walled). alpha/beta/rc tags become
-# prereleases; anything else is a full release.
+# On a v* tag: build the release APK, the Linux AppImage, the Windows zip
+# and the macOS dmg, and attach them to a GitHub Release, so they are
+# publicly downloadable without a login (run artifacts expire and are
+# login-walled). alpha/beta/rc tags become prereleases; anything else is a
+# full release.
 #
 # Tag builds are signed with the release key (secrets ANDROID_KEYSTORE_*);
 # a missing secret fails the build rather than silently publishing a
@@ -19,9 +20,10 @@ on:
   # (e.g. gh workflow run release.yml --ref v1.0.0-alpha).
   workflow_dispatch:
 
-# Container images are published by rolling.yml (amd64 on every push) and
-# arm64-monthly.yml (arm64, monthly schedule); this workflow only handles
-# the versioned APK and AppImage releases.
+# The moving image tags (:latest/:rolling, amd64) are published by
+# rolling.yml on every push; this workflow additionally publishes the
+# version-pinned multi-arch image (:<version>, amd64+arm64) — see the
+# image job below.
 permissions:
   contents: write # create the release and upload the APK and AppImage
 
@@ -128,3 +130,81 @@ jobs:
           if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" "${flags[@]}" --generate-notes "$APPIMG" \
             || gh release upload "$TAG" "$APPIMG" --clobber
+
+  # Version-pinned multi-arch container image: one manifest list per tag
+  # (amd64 + arm64 under qemu, as the arm64 container was built before),
+  # next to rolling.yml's moving :latest/:rolling (amd64-only, per push).
+  # A plain-semver tag also claims :<major>.<minor>; prerelease tags
+  # (v0.1.0-alpha) push only their full name.
+  image:
+    # Manual dispatch on a branch must not push weird tags (same rule as
+    # the attach steps).
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # checkout
+      packages: write # ghcr.io push
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # The arm64 leg runs under qemu on the amd64 runner.
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      # Prefer a PAT (secret GHCR_TOKEN, scopes read:packages + write:packages);
+      # the default GITHUB_TOKEN can be denied (read_package) when the ghcr
+      # namespace has an unlinked package. Falls back to GITHUB_TOKEN.
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Build and push tagged image (amd64 + arm64)
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/landir
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          tags=(-t "$IMAGE:$VERSION")
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tags+=(-t "$IMAGE:${VERSION%.*}")  # major.minor
+          fi
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            -f Containerfile "${tags[@]}" --push .
+
+      # Smoke test the published artifact (same shape as rolling.yml, but
+      # against the versioned tag; the manifest resolves to amd64 here).
+      - name: Smoke test the pushed image
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/landir
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          mkdir -p /tmp/smoke-uploads
+          podman run -d --name landir-smoke -p 18080:8000 -v /tmp/smoke-uploads:/app/uploads \
+            "$IMAGE:$VERSION" --url http://127.0.0.1:18080
+          sleep 2
+          podman logs landir-smoke | grep -q "Open http://127.0.0.1:18080/"
+          url=$(podman logs landir-smoke | grep -o 'Open http://[^ ]*' | sed 's/^Open //')
+          curl -fsS "$url" | grep -q "<title>LANdir</title>"
+          podman kill -s INT landir-smoke
+          sleep 1
+          podman ps -a --filter name=landir-smoke --format '{{.Status}}' | grep -q "Exited (0)"
+
+      # The package was pushed with the PAT, so the visibility PATCH must use
+      # the same token — GITHUB_TOKEN gets 404 on PAT-created packages.
+      - name: Make package public
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN || github.token }}
+        run: |
+          # PAT-pushed packages live under the user namespace and may not be
+          # linked to the repo, so the repo-scoped endpoint can 404 — fall
+          # back to the user-scoped one.
+          gh api --method PATCH \
+            "/repos/${{ github.repository }}/packages/container/landir/visibility" \
+            -f visibility=public \
+          || gh api --method PATCH \
+            "/user/packages/container/landir/visibility" \
+            -f visibility=public

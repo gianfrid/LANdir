@@ -93,7 +93,8 @@ no shell/libc/package manager, runs as UID 65532):
 
 ```bash
 # pull the prebuilt image (published to the GitHub Container Registry on
-# every v* tag; public, no login needed)
+# every push to slop — moving tags — and on every v* tag; public, no
+# login needed)
 podman pull ghcr.io/gianfrid/landir:latest
 # docker pull ghcr.io/gianfrid/landir:latest   # also works
 
@@ -108,7 +109,9 @@ podman run --rm -it -p 8000:8000 -v ./uploads:/app/uploads ghcr.io/gianfrid/land
 ```
 
 Image tags: `latest` / `:rolling` are rebuilt on every push (amd64), and
-`:arm64` is rebuilt by a monthly scheduled workflow. `podman pull
+each `v*` tag publishes a version-pinned multi-arch image —
+`:0.1.0`-style tags and the matching `:<major>.<minor>` tag serve both
+amd64 and arm64 from one manifest. `podman pull
 ghcr.io/gianfrid/landir:latest` always gets the newest amd64 build (old
 digests stay pullable by sha).
 

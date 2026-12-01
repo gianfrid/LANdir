@@ -183,8 +183,8 @@ jobs:
               /tmp/landir-x86_64.AppImage
           fi
 
-  # amd64 image only; the arm64 image is built by the monthly scheduled
-  # workflow (arm64-monthly.yml).
+  # amd64 only — the per-push rolling channel. The version-pinned
+  # multi-arch image (amd64+arm64) is built by release.yml on v* tags.
   image:
     needs: tests
     runs-on: ubuntu-latest
