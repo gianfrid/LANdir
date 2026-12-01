@@ -87,11 +87,12 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           APK=app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          cp "$APK" /tmp/landir-arm64.apk   # asset name: landir-* pattern, same as rolling
           flags=()
           if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" "${flags[@]}" --title "$TAG" \
-            --notes-file CHANGELOG.md "$APK" \
-            || gh release upload "$TAG" "$APK" --clobber
+            --notes-file CHANGELOG.md /tmp/landir-arm64.apk \
+            || gh release upload "$TAG" /tmp/landir-arm64.apk --clobber
 
   # Linux desktop AppImage for the same v* tags. The release job may finish
   # first and create the release; both attach steps race-create with an
