@@ -133,7 +133,21 @@ class _HostViewState extends ConsumerState<HostView> {
             ],
             Expanded(
               child: state.running && state.url != null
-                  ? _runningView(context, ref, state)
+                  // The QR scales with the pane (qr-scale-1): 220 is the
+                  // floor — phones and small windows render exactly as
+                  // before; half the pane's shortest side grows it with
+                  // the window; the 480 cap keeps the URL and the action
+                  // buttons below visible (the running view does not
+                  // scroll).
+                  ? LayoutBuilder(
+                      builder: (context, constraints) => _runningView(
+                        context,
+                        ref,
+                        state,
+                        qrSize: (constraints.biggest.shortestSide * 0.5)
+                            .clamp(220.0, 480.0),
+                      ),
+                    )
                   : _idleView(context, ref, state),
             ),
           ],
@@ -244,14 +258,15 @@ class _HostViewState extends ConsumerState<HostView> {
     );
   }
 
-  Widget _runningView(BuildContext context, WidgetRef ref, ServerState state) {
+  Widget _runningView(BuildContext context, WidgetRef ref, ServerState state,
+      {required double qrSize}) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         QrImageView(
           data: state.url!,
           version: QrVersions.auto,
-          size: 220,
+          size: qrSize,
           backgroundColor: Colors.white,
         ),
         const SizedBox(height: 16),
