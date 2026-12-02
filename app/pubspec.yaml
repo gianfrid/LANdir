@@ -74,13 +74,23 @@ flutter:
     - assets/icon.png
 
 flutter_launcher_icons:
-  android: true
-  ios: true
-  linux: true
-  macos: true
-  windows: true
+  # Master artwork: assets/icon.png is the cream badge with rounded corners
+  # (desktop look). Mobile targets use the full-bleed crop instead, because
+  # iOS and Android apply their own mask. Windows and Linux are not covered
+  # by this tool; see docs/design/002-lan-deer-icon.md for those two steps.
   image_path: assets/icon.png
+  android: true
+  image_path_android: assets/icon_full.png
+  ios: true
+  image_path_ios: assets/icon_full.png
   remove_alpha_ios: true
+  # Android adaptive icon: the deer cut out of the badge, on a matching
+  # cream background, so the artwork fills launcher masks.
+  adaptive_icon_background: "#FFEFAD"
+  adaptive_icon_foreground: assets/icon_foreground.png
+  macos:
+    generate: true
+    image_path: assets/icon.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:
