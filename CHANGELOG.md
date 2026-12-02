@@ -3,6 +3,38 @@
 Notable, user-facing changes per release. The open-work backlog lives in
 [TODO.md](TODO.md); this file records what actually shipped.
 
+## 0.1.2 — 2026-12-02
+
+New look: the LAN-deer is redrawn — the antlers are now stacks of folders
+and documents, warm on one side and cool on the other, on a cream badge —
+and regenerated for every host (Android, including a reworked adaptive
+icon, iOS, macOS, Linux, Windows). No server behavior changes; `landir.py`
+is unchanged since 0.1.0 and the wire protocol is untouched.
+
+Download links for this release:
+
+- **`landir.py`** — the single-file Python host, no dependencies:
+  [raw file](https://github.com/gianfrid/LANdir/raw/v0.1.2/landir.py)
+  (`python3 landir.py`, see the
+  [README](https://github.com/gianfrid/LANdir/blob/v0.1.2/README.md)).
+- **Signed APK** (Android, arm64) — attached below; carries the new
+  launcher icon.
+- **AppImage** (Linux x64) — attached below; `chmod +x` and run.
+- **Container image** (amd64 + arm64, distroless, ~4.5 MB):
+  `docker pull ghcr.io/gianfrid/landir:0.1.2` (or `:0.1`; `:latest` /
+  `:rolling` track every push instead of releases).
+- **Windows zip** (x64) — attached below, **unsigned**: SmartScreen
+  will warn on first run; choose "Run anyway". A code-signing
+  certificate is not configured yet.
+- **macOS dmg** (Apple Silicon, arm64) — attached below, **ad-hoc
+  signed**: Gatekeeper shows a notice on first open — right-click the
+  app and choose "Open". Configuring the Apple Developer secrets (see
+  the macOS dmg signing section in RELEASES.md) and re-running the workflow on
+  the tag replaces it with a signed, notarized dmg.
+
+All artifacts are also built from the same tag: `git checkout v0.1.2`
+reproduces the sources.
+
 ## 0.1.1 — 2026-12-02
 
 Maintenance release: the app's host view scales its QR code with the
