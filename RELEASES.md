@@ -52,7 +52,22 @@ identity, not behavior (the test suites already prove that): all four
 desktop assets attached, the APK signed with the release key, the
 AppImage bundle intact, the image manifest multi-arch and distroless,
 and the tag-served `landir.py` running — each against the public
-release/ghcr/raw URLs, never the build outputs.
+release/ghcr/raw URLs, never the build outputs. The checks live in
+`.github/workflows/verify-release.yml`.
+
+That file is also dispatchable on its own against an existing tag, which
+rebuilds nothing and leaves the tag alone:
+
+```sh
+gh workflow run verify-release.yml --ref slop -f tag=v0.1.1
+```
+
+Use it to re-check a published release after fixing a check (GitHub runs
+a job from the workflow file at the ref being run, so `gh run rerun`
+would replay the failing copy). A dispatched run has no build to compare
+the APK against: it asserts the published asset is not debug-signed and
+prints the signer digest. Pass `-f apk-cert-sha256=<digest>` — the digest
+the release run logged — for the full identity check.
 
 ## Container image tags
 

@@ -360,130 +360,19 @@ jobs:
             "/user/packages/container/landir/visibility" \
             -f visibility=public
 
-  # Verify what was actually published — identity/integrity, not
-  # behavior: the suites in ci.yml prove the software; this job proves
-  # the pipeline shipped it. Every check runs against the public
-  # release/ghcr/raw URLs (never build outputs), so it tests exactly
-  # what users download. Tag refs only, after every publish job
+  # Verify what was actually published (see verify-release.yml for the
+  # checks and why they live in their own file: it is dispatchable on its
+  # own against an existing tag, so fixing a check never forces a
+  # re-tag or a rebuild). Tag refs only, after every publish job
   # (needs:), so a partial or botched release fails loudly instead of
-  # shipping.
+  # shipping. The build's APK signer digest is passed in so the
+  # published asset is proven to be the one this run signed.
   verify:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [release, appimage, windows, macos, image]
-    runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
-      REPO: ${{ github.repository }}
-      IMAGE: ghcr.io/${{ github.repository_owner }}/landir
-    steps:
-      - name: All four assets are attached
-        run: |
-          set -euo pipefail
-          assets="$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name')"
-          for a in landir-arm64.apk landir-x86_64.AppImage \
-                   landir-windows-x64.zip landir-macos.dmg; do
-            grep -qx "$a" <<<"$assets" \
-              || { echo "missing release asset: $a" >&2; exit 1; }
-          done
-
-      # The published APK must be the one the release job signed with
-      # the release keystore — same cert digest, so not debug-signed
-      # and not a stale asset from an earlier release.
-      - name: Published APK is signed with the release key
-        env:
-          BUILT_SHA: ${{ needs.release.outputs.apk-cert-sha256 }}
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq apksigner
-          mkdir -p /tmp/verify
-          gh release download "$TAG" -R "$REPO" --pattern 'landir-arm64.apk' --dir /tmp/verify
-          published="$(apksigner verify --print-certs /tmp/verify/landir-arm64.apk \
-            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
-          if [ -z "$published" ]; then
-            echo "no signer certificate digest found in the published APK" >&2; exit 1
-          fi
-          if [ "$published" != "$BUILT_SHA" ]; then
-            echo "signer mismatch: built=$BUILT_SHA published=$published" >&2; exit 1
-          fi
-          echo "APK signer cert matches the release keystore."
-
-      # Structural check only: the AppImage ships the Flutter GUI bundle,
-      # which needs a display — no headless launch on a runner. Extract
-      # (no FUSE needed) and assert the expected executable is there.
-      - name: Published AppImage contains the app bundle
-        run: |
-          set -euo pipefail
-          gh release download "$TAG" -R "$REPO" --pattern 'landir-x86_64.AppImage' --dir /tmp/verify
-          chmod +x /tmp/verify/landir-x86_64.AppImage
-          ( cd /tmp/verify && ./landir-x86_64.AppImage --appimage-extract >/dev/null )
-          test -x /tmp/verify/squashfs-root/AppRun
-          file /tmp/verify/squashfs-root/usr/bin/landir_app \
-            | grep -q 'ELF 64-bit.*x86-64'
-
-      - name: Versioned image manifest is multi-arch
-        run: |
-          set -euo pipefail
-          VERSION="${TAG#v}"
-          manifest="$(podman manifest inspect "$IMAGE:$VERSION")"
-          grep -q '"architecture": "amd64"' <<<"$manifest"
-          grep -q '"architecture": "arm64"' <<<"$manifest"
-          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            podman manifest inspect "$IMAGE:${VERSION%.*}" > /dev/null
-          fi
-
-      - name: Image is still distroless
-        run: |
-          set -euo pipefail
-          VERSION="${TAG#v}"
-          if podman run --rm --entrypoint /bin/sh "$IMAGE:$VERSION" -c true 2>/dev/null; then
-            echo "/bin/sh runs inside the image — it is not distroless" >&2; exit 1
-          fi
-
-      # The one runtime check: the pulled, published image must accept an
-      # upload through the mapped port and serve it back (the ci.yml
-      # suites never exercise the published image). No bind-mounted
-      # volume: under rootless podman the container's UID maps to an
-      # unrelated host UID, so a host dir would 500 on PermissionDenied —
-      # the upload lands in the image's own /app/uploads instead.
-      - name: Image round trip through the mapped port
-        run: |
-          set -euo pipefail
-          VERSION="${TAG#v}"
-          podman run -d --name landir-verify -p 18080:8000 \
-            "$IMAGE:$VERSION" --url http://127.0.0.1:18080
-          sleep 2
-          url="$(podman logs landir-verify \
-            | grep -o 'Open http://[^ ]*' | sed 's/^Open //')"
-          grep -q '^http://127.0.0.1:18080/' <<<"$url"
-          echo hello-verify > /tmp/verify/hello.txt
-          curl -fsS -o /dev/null -F "file=@/tmp/verify/hello.txt" "${url%/}/upload"
-          curl -fsS "${url%/}/fl/hello.txt" | grep -q hello-verify
-          podman kill -s INT landir-verify
-
-      # The tag itself serves landir.py (RELEASES.md documents the URL);
-      # run exactly what a user would curl-pipe, and check the secret-mode
-      # contract on it: plain /upload 404s, token /upload accepts.
-      - name: Tag-served landir.py runs in secret mode
-        run: |
-          set -euo pipefail
-          curl -fsSL "https://github.com/${{ github.repository }}/raw/$TAG/landir.py" \
-            -o /tmp/verify/landir.py
-          cd /tmp/verify
-          python3 landir.py --port 18081 --dir /tmp/verify/uploads-py > py.log 2>&1 &
-          pid=$!
-          for _ in $(seq 1 15); do
-            grep -q '^Open http' py.log && break; sleep 1
-          done
-          grep -q '^Open http' py.log || { cat py.log >&2; kill "$pid"; exit 1; }
-          url="$(grep -o '^Open http://[^ ]*' py.log | head -1 | sed 's/^Open //')"
-          echo hello-verify > hello.txt
-          status="$(curl -s -o /dev/null -w '%{http_code}' \
-            -F 'file=@hello.txt' http://127.0.0.1:18081/upload)"
-          if [ "$status" != 404 ]; then
-            echo "plain /upload answered $status, secret mode is broken" >&2; kill "$pid"; exit 1
-          fi
-          curl -fsS -o /dev/null -F 'file=@hello.txt' "${url%/}/upload"
-          kill "$pid"; wait "$pid" 2>/dev/null || true
+    uses: ./.github/workflows/verify-release.yml
+    with:
+      tag: ${{ github.ref_name }}
+      apk-cert-sha256: ${{ needs.release.outputs.apk-cert-sha256 }}
