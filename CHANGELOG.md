@@ -3,6 +3,32 @@
 Notable, user-facing changes per release. The open-work backlog lives in
 [TODO.md](TODO.md); this file records what actually shipped.
 
+## 0.1.1 — 2026-12-02
+
+Maintenance release: the app's host view scales its QR code with the
+window (bigger window, bigger scannable code), and the release pipeline
+now verifies its own published artifacts after every tag — asset
+completeness, APK signer identity, multi-arch image manifest. No
+server behavior changes; `landir.py` is unchanged since 0.1.0.
+
+Download links for this release:
+
+- **`landir.py`** — the single-file Python host, no dependencies:
+  [raw file](https://github.com/gianfrid/LANdir/raw/v0.1.1/landir.py)
+  (`python3 landir.py`, see the
+  [README](https://github.com/gianfrid/LANdir/blob/v0.1.1/README.md)).
+- **Signed APK** (Android, arm64) — attached below; carries the QR
+  scaling fix. Same caveats as 0.1.0 for the other artifacts: the
+  **AppImage** (Linux x64), **Windows zip** (unsigned — SmartScreen
+  warns) and **macOS dmg** (ad-hoc signed — Gatekeeper notice) are
+  attached below.
+- **Container image** (amd64 + arm64, distroless, ~4.5 MB):
+  `docker pull ghcr.io/gianfrid/landir:0.1.1` (or `:0.1`, which now
+  tracks this release).
+
+All artifacts are also built from the same tag: `git checkout v0.1.1`
+reproduces the sources.
+
 ## 0.1.0 — 2026-12-01
 
 First release. LANdir turns any device into a shared network directory:
