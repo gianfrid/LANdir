@@ -47,6 +47,13 @@ GitHub Release (notes from [CHANGELOG.md](CHANGELOG.md)) with:
 on an existing tag (`gh workflow run release.yml --ref <tag>`)
 rebuilds and re-attaches every artifact from that tag's sources.
 
+After every publish job, a `verify` job checks what actually shipped —
+identity, not behavior (the test suites already prove that): all four
+desktop assets attached, the APK signed with the release key, the
+AppImage bundle intact, the image manifest multi-arch and distroless,
+and the tag-served `landir.py` running — each against the public
+release/ghcr/raw URLs, never the build outputs.
+
 ## Container image tags
 
 Image tags: `latest` / `:rolling` are rebuilt on every push (amd64), and
