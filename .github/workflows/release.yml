@@ -376,12 +376,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
+      REPO: ${{ github.repository }}
       IMAGE: ghcr.io/${{ github.repository_owner }}/landir
     steps:
       - name: All four assets are attached
         run: |
           set -euo pipefail
-          assets="$(gh release view "$TAG" --json assets -q '.assets[].name')"
+          assets="$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name')"
           for a in landir-arm64.apk landir-x86_64.AppImage \
                    landir-windows-x64.zip landir-macos.dmg; do
             grep -qx "$a" <<<"$assets" \
@@ -398,7 +399,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq apksigner
           mkdir -p /tmp/verify
-          gh release download "$TAG" --pattern 'landir-arm64.apk' --dir /tmp/verify
+          gh release download "$TAG" -R "$REPO" --pattern 'landir-arm64.apk' --dir /tmp/verify
           published="$(apksigner verify --print-certs /tmp/verify/landir-arm64.apk \
             | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           if [ -z "$published" ]; then
@@ -415,7 +416,7 @@ jobs:
       - name: Published AppImage contains the app bundle
         run: |
           set -euo pipefail
-          gh release download "$TAG" --pattern 'landir-x86_64.AppImage' --dir /tmp/verify
+          gh release download "$TAG" -R "$REPO" --pattern 'landir-x86_64.AppImage' --dir /tmp/verify
           ( cd /tmp/verify && ./landir-x86_64.AppImage --appimage-extract >/dev/null )
           test -x /tmp/verify/squashfs-root/AppRun
           file /tmp/verify/squashfs-root/usr/bin/landir_app \
@@ -442,22 +443,22 @@ jobs:
 
       # The one runtime check: the pulled, published image must accept an
       # upload through the mapped port and serve it back (the ci.yml
-      # suites never exercise the published image).
+      # suites never exercise the published image). No bind-mounted
+      # volume: under rootless podman the container's UID maps to an
+      # unrelated host UID, so a host dir would 500 on PermissionDenied —
+      # the upload lands in the image's own /app/uploads instead.
       - name: Image round trip through the mapped port
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
-          mkdir -p /tmp/verify/uploads
           podman run -d --name landir-verify -p 18080:8000 \
-            -v /tmp/verify/uploads:/app/uploads "$IMAGE:$VERSION" \
-            --url http://127.0.0.1:18080
+            "$IMAGE:$VERSION" --url http://127.0.0.1:18080
           sleep 2
           url="$(podman logs landir-verify \
             | grep -o 'Open http://[^ ]*' | sed 's/^Open //')"
           grep -q '^http://127.0.0.1:18080/' <<<"$url"
           echo hello-verify > /tmp/verify/hello.txt
           curl -fsS -o /dev/null -F "file=@/tmp/verify/hello.txt" "${url%/}/upload"
-          test -f /tmp/verify/uploads/hello.txt
           curl -fsS "${url%/}/fl/hello.txt" | grep -q hello-verify
           podman kill -s INT landir-verify
 
