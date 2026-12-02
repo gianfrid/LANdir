@@ -417,6 +417,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release download "$TAG" -R "$REPO" --pattern 'landir-x86_64.AppImage' --dir /tmp/verify
+          chmod +x /tmp/verify/landir-x86_64.AppImage
           ( cd /tmp/verify && ./landir-x86_64.AppImage --appimage-extract >/dev/null )
           test -x /tmp/verify/squashfs-root/AppRun
           file /tmp/verify/squashfs-root/usr/bin/landir_app \
