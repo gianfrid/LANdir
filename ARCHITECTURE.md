@@ -1,7 +1,7 @@
 # Architecture
 
 LANdir's goal is a shared network directory usable from any device (see
-"Scope" in [README.md](README.md)). It is delivered through interchangeable
+[README.md](README.md)). It is delivered through interchangeable
 host implementations — `landir.py` (Python, the reference), `src/` (Rust,
 containerized), and `app/` (Flutter, phone/desktop) — that must interoperate:
 same endpoints and security rules (see [SPEC.md](SPEC.md)), so any client
@@ -10,10 +10,30 @@ lands there first (with tests), then is ported. The CLI hosts run on Linux,
 macOS, and Windows — CI runs both suites plus an end-to-end smoke of each
 host on ubuntu-latest and windows-latest on every push, plus the same
 macOS legs in a weekly scheduled workflow (macos.yml) — while the Rust
-build is additionally shipped as a Linux container image. (CI cannot
-exercise interactive consoles: the curses TUI on a macOS TTY and the
-VT/ANSI rendering on a classic Windows conhost are the two unverifiable
-surfaces; both fall back to plain UTF-8 log lines.)
+build is additionally shipped as a Linux container image.
+
+Anyone who can run a host becomes a drop point; any client with a web browser
+can use one. The set of supported devices and runtimes is expected to grow:
+new hosts are added by porting the same behavior, not by redefining the
+project. Identical CLI flags are a means to interoperability, not the
+objective.
+
+## Repo layout
+
+- `landir.py` — single-file, zero-dependency Python application (server, HTML
+  page, upload handling, QR code encoder/renderer, pure-stdlib sealed-mode
+  crypto). Reference implementation; must run on a bare python3.
+- `src/` + `Cargo.toml` — Rust implementation (axum/tokio). Same CLI and
+  endpoints; distributed as a container image, so crates are fine here.
+- `app/` — Flutter app (Android, iOS, Linux, macOS, Windows desktop). Hosts the
+  drop server on the phone and acts as a client to any LANdir server; the
+  pure-Dart core in `app/lib/src/core/` is tested against golden vectors from
+  `landir.py`. See [app/README.md](app/README.md) and
+  [ADR 0001](docs/adr/0001-flutter-multiplatform.md).
+- `tests/test_landir.py` — stdlib-unittest suite for the Python version (no
+  dependencies).
+- `uploads/` — default upload target, created on start. Runtime data, do not
+  commit.
 
 ## Shared endpoint model (all implementations)
 
@@ -45,6 +65,30 @@ surfaces; both fall back to plain UTF-8 log lines.)
   `x25519-dalek`/`hkdf`/`sha2`/`chacha20poly1305`; the app uses
   `package:cryptography`. A golden envelope fixture from `landir.py` is
   asserted byte-identical by the Rust suite.
+
+## Runtime behavior (all hosts)
+
+- **Startup output.** The advertised URL is printed and rendered as a
+  scannable QR code in ANSI half-blocks; the QR encodes the full secret URL,
+  or the `#k=` key fragment in encrypted mode.
+- **Port selection.** If the requested port is occupied — or `--port 0` is
+  given, which delegates the choice — the server falls back to a random
+  available high port (32768-60999). The exception is the container image with
+  `--url` set: the port mapping is fixed there, so an occupied port is fatal
+  instead of a fallback that would print a URL clients cannot reach (see
+  [BUILD.md](BUILD.md)).
+- **Console UI.** On an interactive terminal the server shows a full-screen
+  view: the QR code and the list of currently-online client IPs stay visible on
+  top (`q` toggles the QR panel), with a scrollable event log below
+  (arrows/PgUp/PgDn) showing who uploaded or downloaded what. File-listing
+  polls are never logged as lines — they only keep a client visible in the
+  online list for 10 s after its last request. `landir.py` uses curses (Unix
+  only), the Rust binary ratatui/crossterm. Without a TTY both fall back to
+  plain log lines with the same filtering, so `podman run -it` gets the
+  full-screen view and `podman logs` gets lines.
+- **Unverifiable surfaces.** CI cannot exercise interactive consoles: the
+  curses TUI on a macOS TTY and the VT/ANSI rendering on a classic Windows
+  conhost are the two surfaces no test covers.
 
 ## Python — `landir.py`
 
@@ -105,7 +149,7 @@ One Flutter/Dart codebase for Android, iOS, Linux, macOS, and Windows desktop (s
 
 ## See Also
 
-- [README.md](README.md) — Project overview and running instructions
+- [README.md](README.md) — Project overview and quick start
 - [BUILD.md](BUILD.md) — Building from source and CI
 - [RELEASES.md](RELEASES.md) — Distribution channels and release artifacts
 - [SPEC.md](SPEC.md) — Security rules, testing, and conventions

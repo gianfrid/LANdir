@@ -6,11 +6,12 @@ This file contains project-specific instructions and guidelines for coding agent
 
 Project documentation has been split into separate files following best practices:
 
-- **[README.md](README.md)** — Project overview, layout, and running instructions (user-facing documentation)
-- **[BUILD.md](BUILD.md)** — Building every host from source; what CI runs
+- **[README.md](README.md)** — Project overview and quick start (user-facing documentation)
+- **[BUILD.md](BUILD.md)** — Building every host from source; running the container image; what CI runs
 - **[RELEASES.md](RELEASES.md)** — Distribution channels: rolling builds, v* release artifacts, signing
-- **[ARCHITECTURE.md](ARCHITECTURE.md)** — Technical architecture details and design decisions
+- **[ARCHITECTURE.md](ARCHITECTURE.md)** — Technical architecture details, repo layout, runtime behavior, and design decisions
 - **[SPEC.md](SPEC.md)** — Security rules, testing procedures, and conventions
+- **[app/README.md](app/README.md)** — The Flutter app: roles, encryption toggle, platform caveats
 
 For complete project context, read README.md, ARCHITECTURE.md, and SPEC.md.
 
@@ -28,3 +29,4 @@ For complete project context, read README.md, ARCHITECTURE.md, and SPEC.md.
 - [RELEASES.md](RELEASES.md)
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [SPEC.md](SPEC.md)
+- [app/README.md](app/README.md)

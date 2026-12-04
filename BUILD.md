@@ -41,10 +41,61 @@ podman build -f Containerfile -t landir .
 The published image tags (moving vs version-pinned) are listed in
 [RELEASES.md](RELEASES.md).
 
+### Running the published image
+
+The image is public, no login needed:
+
+```bash
+podman pull ghcr.io/gianfrid/landir:latest
+podman run --rm -it -p 8000:8000 -v ./uploads:/app/uploads ghcr.io/gianfrid/landir:latest
+# open http://<host-ip>:8000/
+```
+
+### Publishing on a different host port
+
+The container cannot know which host port you mapped, so always pass `--url`
+with the origin clients should use. Without it the printed URL and QR code
+advertise the port bound *inside* the container, which is unreachable:
+
+```bash
+podman run --rm -it -p 18080:8000 -v ./uploads:/app/uploads \
+  landir --url http://192.168.1.50:18080
+# QR and printed URL now say http://192.168.1.50:18080/<token>/
+```
+
+`--url` takes a full origin (`http` or `https`, host, optional port, no path);
+the secret token path is still appended. With `--url` set, an occupied listen
+port is a fatal error rather than a silent fallback to a random port, since
+the mapping is fixed and a fallback would print a URL that cannot work.
+
+`--url` exists only in the Rust implementation — the one the container ships
+(see [ADR 0002](docs/adr/0002-advertised-url-override.md)); `landir.py` and the
+Flutter app are never behind a port mapping.
+
+#### HTTPS behind a reverse proxy
+
+The server itself only speaks plain HTTP. `--url https://…` is correct only
+when a TLS-terminating reverse proxy sits in front of it; without one, clients
+scanning the QR get a TLS handshake error (the server cannot answer it).
+For example, with Caddy fronting the container:
+
+```bash
+# Caddyfile: terminates TLS for clients, proxies plain HTTP to LANdir
+#   landir.example.com {
+#       reverse_proxy localhost:18080
+#   }
+podman run --rm -d -p 18080:8000 -v ./uploads:/app/uploads \
+  landir --url https://landir.example.com
+```
+
+The QR then advertises `https://landir.example.com/<token>/`; clients reach
+LANdir through the proxy's TLS. Note the proxy can also see all traffic —
+only front it with software you trust on a network you trust.
+
 ## Flutter app — `app/`
 
-The Flutter app (what it is and its platform caveats: see the
-[README](README.md)) builds with the standard Flutter toolchain:
+The Flutter app (what it is and its platform caveats: see
+[app/README.md](app/README.md)) builds with the standard Flutter toolchain:
 
 ```bash
 cd app

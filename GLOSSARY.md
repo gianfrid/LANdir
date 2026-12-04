@@ -58,7 +58,7 @@ The scenario where the Host phone runs a WiFi hotspot (Android `LocalOnlyHotspot
 _Avoid_: Tethering (broader than what LANdir needs).
 
 **Host key**:
-The long-term X25519 identity of a Host, generated on first run, persisted outside `uploads/` (app-support directory on the app; `$LANDIR_KEY_DIR` / XDG config dir / next-to-uploads `.landir/` on the CLI hosts — never under `uploads/`), and delivered out-of-band via the QR code fragment (`#k=`). App clients pin it; pinned servers are always contacted over the sealed endpoints. Exists only when the host's encryption mode is on.
+The long-term X25519 identity of a Host, generated on first run, persisted outside `uploads/` (app-support directory on the app; on the CLI hosts `$LANDIR_KEY_DIR`, else the XDG/platform config dir — `~/Library/Application Support/landir` on macOS, `%APPDATA%\landir` on Windows, `~/.config/landir` elsewhere — else a `.landir/` dir next to the uploads dir — never under `uploads/`), and delivered out-of-band via the QR code fragment (`#k=`). App clients pin it; pinned servers are always contacted over the sealed endpoints. Exists only when the host's encryption mode is on.
 _Avoid_: Server key.
 
 **Pairing**:
