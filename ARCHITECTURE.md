@@ -13,10 +13,9 @@ macOS legs in a weekly scheduled workflow (macos.yml) — while the Rust
 build is additionally shipped as a Linux container image.
 
 Anyone who can run a host becomes a drop point; any client with a web browser
-can use one. The set of supported devices and runtimes is expected to grow:
-new hosts are added by porting the same behavior, not by redefining the
-project. Identical CLI flags are a means to interoperability, not the
-objective.
+can use one. Identical CLI flags are a means to interoperability, not the
+objective: a new host is added by porting the same behavior, not by redefining
+the project (scope and the product goal: [README.md](README.md)).
 
 ## Repo layout
 
@@ -149,7 +148,7 @@ One Flutter/Dart codebase for Android, iOS, Linux, macOS, and Windows desktop (s
 
 ## See Also
 
-- [README.md](README.md) — Project overview and quick start
+- [README.md](README.md) — Project overview, scope, and quick start
 - [BUILD.md](BUILD.md) — Building from source and CI
 - [RELEASES.md](RELEASES.md) — Distribution channels and release artifacts
 - [SPEC.md](SPEC.md) — Security rules, testing, and conventions

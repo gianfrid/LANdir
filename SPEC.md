@@ -45,6 +45,7 @@ Check the uploads directory after each case. Kill the server afterwards.
 
 - `landir.py` stays a single file with module-level helpers (it must run on a bare python3); the HTML/CSS/JS lives in the `PAGE` constant.
 - The Rust implementation is a Cargo project under `src/` (single-file/zero-dependency does NOT apply to it; it ships as a container image).
+- **No new dependencies without an explicit request.** `landir.py` stays Python 3.7+ standard library only; the Rust and Dart sides add a crate/package only when asked for one.
 - **Interoperability across implementations is the invariant:** the Python, Rust, and Dart hosts must preserve the security rules above and interoperate — same endpoints and on-the-wire behavior, so every device sees the same shared directory. Identical CLI flags are a means, not the objective. `landir.py` is the reference implementation — a behavior change is made there first (with a test), then ported (with an equivalent test).
   - **Documented exception: `--url`.** Only the Rust implementation has it. It exists to correct the advertised URL when a port mapping sits between the process and the client, which only happens for the container image (which ships the Rust binary). Do not "restore parity" by adding it to `landir.py` or the app — see `docs/adr/0002-advertised-url-override.md`.
   - **Encryption mode (sealed endpoints + host key) is on every host**, gated differently per host: the Flutter app has a persisted toggle (default on); the CLI hosts (`landir.py`, Rust) have an opt-in `--encrypt` flag (default off, so the browser flow keeps working out of the box — see `docs/adr/0004-cli-encrypted-mode.md`). Mode ON everywhere: sealed POST endpoints at fixed root paths (`supload`/`sfiles`/`sls`/`sfl`), X25519 host key in the QR `#k=` fragment, key-only — no token is generated (Secret mode is inert), only sealed endpoints answer, every plaintext route (page included) is a blind 404, so files are not readable or writable without the key. The wire protocol is identical on all hosts (X25519 ‖ HKDF-SHA256 ‖ ChaCha20-Poly1305, envelopes `'L' ‖ …`; golden fixtures are asserted by both the Python and Rust suites — see `docs/adr/0003-sealed-app-endpoints.md` and `docs/design/001-qr-paired-app-encryption.md`). Client-side pinning remains app-only. Generic browsers have no sealed equivalent: nothing in the web platform authenticates first-load JS over plain HTTP, so an encrypted host is only reachable with a LANdir app client — the host's startup output says so explicitly. The four security rules above are unchanged below the crypto layer (decrypted bodies flow through the existing handlers).
@@ -53,7 +54,7 @@ Check the uploads directory after each case. Kill the server afterwards.
 
 ## See Also
 
-- [README.md](README.md) — Project overview and quick start
+- [README.md](README.md) — Project overview, scope, and quick start
 - [BUILD.md](BUILD.md) — Building from source and CI
 - [RELEASES.md](RELEASES.md) — Distribution channels and release artifacts
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Technical architecture details

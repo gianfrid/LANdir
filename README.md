@@ -15,6 +15,19 @@ stdlib-only Python file (3.7+) or a static Rust binary.
 
 > **Warning: LAN-only tool.** Secret mode is on by default (random token URL); pass `--insecure` only on a trusted LAN. Uploads are unlimited by default (`--max-upload BYTES` caps them). Never expose it to the internet — bind it to your local network only.
 
+## Scope
+
+**Goal:** a universal shared directory for the local network. Any device that
+can run a LANdir host becomes a drop point; any device with a web browser can
+use it.
+
+- **A web browser is enough.** Uploading and downloading work from any browser
+  on the network. The app is an optional, richer client — QR scanning, saved
+  servers, file browsing — and the only one that can reach an encrypted host.
+- **Hosts run everywhere:** a bare `python3`, the Rust binary or its distroless
+  container, or a phone/desktop via the app. New hosts are added by porting the
+  same behavior, not by redefining the project.
+
 ## Quick start
 
 Nothing to install — fetch and run the Python host (Linux, macOS, Windows;
@@ -36,10 +49,9 @@ python3 landir.py [--port PORT] [--dir UPLOADS_DIR] [--insecure | --encrypt]
 That `curl` pipes whatever the URL returns into `python3`, so only do it with a
 source you trust.
 
-The optional richer client — QR scanning, saved servers, file browsing, and the
-only client that can reach an encrypted host — ships for phones and desktops:
-every `v*` tag publishes a signed APK, AppImage, Windows zip and macOS dmg, and
-a rolling channel tracks every push. See [RELEASES.md](RELEASES.md).
+The app ships for phones and desktops: every `v*` tag publishes a signed APK,
+AppImage, Windows zip and macOS dmg, and a rolling channel tracks every push —
+see [RELEASES.md](RELEASES.md).
 
 ## Running in a container
 
