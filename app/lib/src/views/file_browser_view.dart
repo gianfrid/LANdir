@@ -11,6 +11,7 @@ import '../platform/local_downloads.dart';
 import '../platform/save_download.dart';
 import '../providers/client_provider.dart';
 import '../providers/local_downloads_provider.dart';
+import 'downloads_view.dart';
 
 class FileBrowserView extends ConsumerWidget {
   const FileBrowserView({super.key});
@@ -41,6 +42,17 @@ class FileBrowserView extends ConsumerWidget {
               )
             : null,
         actions: [
+          // The browser is a pushed route, so the app's Downloads tab is out
+          // of reach here; keep the list one tap away instead of forcing a
+          // trip back to the tabs. Popping returns to this same directory.
+          IconButton(
+            key: const ValueKey('open_downloads'),
+            icon: const Icon(Icons.download),
+            tooltip: 'Downloads',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const DownloadsView()),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: () =>
