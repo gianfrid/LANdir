@@ -7,7 +7,7 @@
 # are pinned by digest for reproducibility (Dependabot keeps tag+digest in
 # sync); Cargo.lock pins the crate versions.
 
-FROM docker.io/library/rust:1.100-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
+FROM docker.io/library/rust:1.100-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS build
 ARG TARGETARCH
 RUN apk add --no-cache musl-dev
 WORKDIR /build
