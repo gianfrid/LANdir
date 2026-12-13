@@ -19,6 +19,9 @@ python3 -m unittest discover -s tests   # stdlib unittest, no dependencies
 The Rust implementation (`src/`, Cargo project) is the same server as
 `landir.py`, built on axum/tokio. Unlike the Python file it is distributed
 as a container image, so it uses crates (versions pinned in `Cargo.lock`).
+Building from source needs **Rust 1.85 or newer** (`rust-version` in
+`Cargo.toml`; `getrandom` 0.4 is edition 2024). Released binaries and the
+image are unaffected — CI and the `Containerfile` pin their toolchains.
 
 ```bash
 cargo build --release   # native binary

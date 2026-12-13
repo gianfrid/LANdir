@@ -2,6 +2,10 @@
 name = "landir"
 version = "0.1.0"
 edition = "2021"
+# getrandom 0.4 is edition 2024: an older toolchain would otherwise fail
+# with a bare compile error on a dependency. CI and the Containerfile pin
+# newer toolchains, so this only bites people building from source.
+rust-version = "1.85"
 description = "LAN file upload server (Rust implementation, distributed as a container image)"
 
 [dependencies]
