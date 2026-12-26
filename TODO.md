@@ -24,5 +24,3 @@ identity/integrity checks only, no behavior re-testing.
 - **`Cargo.toml` version stuck at 0.1.0** — nothing reads
   `CARGO_PKG_VERSION` and clap has no version attr, so it is inert today.
   Bump it (and wire `--version`) when the Rust host grows a version flag.
-- **Stale dependabot branch** `dependabot/pub/app/cupertino_icons-2.0.0` —
-  left behind with no open PR; safe to delete.
