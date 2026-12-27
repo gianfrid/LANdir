@@ -69,6 +69,22 @@ the APK against: it asserts the published asset is not debug-signed and
 prints the signer digest. Pass `-f apk-cert-sha256=<digest>` — the digest
 the release run logged — for the full identity check.
 
+## Cutting a release
+
+A release is a prep commit plus an annotated tag on `slop`:
+
+1. Add a `## <version> — <date>` section at the top of `CHANGELOG.md`
+   with the per-release download links; the workflow publishes just that
+   section (`--notes-file` extraction in release.yml), so older sections
+   stay out of the release page.
+2. Bump `app/pubspec.yaml` (`version: <version>+<build>`) **and**
+   `Cargo.toml` (`version = "<version>"`) — the latter is what `landir
+   --version` reports, so it must track the tag (regression-pinned by
+   `version_flag_reports_the_crate_version`). `landir.py` stays
+   versionless; the git tag is its version.
+3. `git tag -a v<version>` and push the tag; `release.yml` builds and
+   publishes every artifact and the `verify` job checks them.
+
 ## Container image tags
 
 Image tags: `latest` / `:rolling` are rebuilt on every push (amd64), and

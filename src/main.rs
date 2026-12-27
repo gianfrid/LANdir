@@ -396,6 +396,7 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
 
     #[test]
     fn encrypt_notice_is_one_short_line() {
@@ -602,6 +603,18 @@ mod tests {
         );
         // a normal LAN URL + key fits the QR version cap (106 bytes)
         assert!(url.len() <= 106, "url={url}");
+    }
+
+    #[test]
+    fn version_flag_reports_the_crate_version() {
+        // Cargo.toml `version` must be bumped with app/pubspec.yaml at each
+        // release prep; clap renders it for --version, so this pins the flag
+        // to CARGO_PKG_VERSION and fails if the crate version drifts again.
+        let rendered = Cli::command().render_version();
+        assert_eq!(
+            rendered.trim_end(),
+            format!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")).as_str()
+        );
     }
 }
 

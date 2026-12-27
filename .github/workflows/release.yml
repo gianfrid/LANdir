@@ -109,10 +109,16 @@ jobs:
         run: |
           APK=app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           cp "$APK" /tmp/landir-arm64.apk   # asset name: landir-* pattern, same as rolling
+          # Publish only this release's CHANGELOG section, not the whole
+          # file (the sections below the top one belong to earlier releases).
+          awk -v v="${TAG#v}" '
+            /^## / { if (seen) exit; if ($2 == v) seen = 1 }
+            seen
+          ' CHANGELOG.md > /tmp/notes.md
           flags=()
           if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" "${flags[@]}" --title "$TAG" \
-            --notes-file CHANGELOG.md /tmp/landir-arm64.apk \
+            --notes-file /tmp/notes.md /tmp/landir-arm64.apk \
             || gh release upload "$TAG" /tmp/landir-arm64.apk --clobber
 
   # Linux desktop AppImage for the same v* tags. The release job may finish
@@ -149,10 +155,14 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           APPIMG=landir-x86_64.AppImage
+          awk -v v="${TAG#v}" '
+            /^## / { if (seen) exit; if ($2 == v) seen = 1 }
+            seen
+          ' CHANGELOG.md > /tmp/notes.md
           flags=()
           if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" "${flags[@]}" --title "$TAG" \
-            --notes-file CHANGELOG.md "$APPIMG" \
+            --notes-file /tmp/notes.md "$APPIMG" \
             || gh release upload "$TAG" "$APPIMG" --clobber
 
   # Windows desktop zip for the same v* tags. The bundle is unsigned (no
@@ -189,10 +199,14 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           ZIP=landir-windows-x64.zip
+          awk -v v="${TAG#v}" '
+            /^## / { if (seen) exit; if ($2 == v) seen = 1 }
+            seen
+          ' CHANGELOG.md > /tmp/notes.md
           flags=()
           if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" "${flags[@]}" --title "$TAG" \
-            --notes-file CHANGELOG.md "$ZIP" \
+            --notes-file /tmp/notes.md "$ZIP" \
             || gh release upload "$TAG" "$ZIP" --clobber
 
   # macOS desktop dmg for the same v* tags (arm64 — Apple Silicon runner).
@@ -276,10 +290,14 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           DMG=landir-macos.dmg
+          awk -v v="${TAG#v}" '
+            /^## / { if (seen) exit; if ($2 == v) seen = 1 }
+            seen
+          ' CHANGELOG.md > /tmp/notes.md
           flags=()
           if [[ "$TAG" =~ (alpha|beta|rc) ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" "${flags[@]}" --title "$TAG" \
-            --notes-file CHANGELOG.md "$DMG" \
+            --notes-file /tmp/notes.md "$DMG" \
             || gh release upload "$TAG" "$DMG" --clobber
 
   # Version-pinned multi-arch container image: one manifest list per tag
