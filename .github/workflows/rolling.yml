@@ -193,14 +193,15 @@ jobs:
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      # Prefer a PAT (secret GHCR_TOKEN, scopes read:packages + write:packages):
-      # the default GITHUB_TOKEN is denied (read_package) when the ghcr
-      # namespace already has an unlinked package. Falls back to GITHUB_TOKEN.
+      # The Containerfile's org.opencontainers.image.source label links the
+      # package to this repository, so the workflow's GITHUB_TOKEN (packages:
+      # write) can push it. Do not prefer the GHCR_TOKEN PAT: an expired PAT
+      # shadows the working token and fails the login.
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       # docker buildx handles ghcr's blob-existence probes correctly (podman
       # push fails with 403 on the first push to a fresh package).
@@ -230,19 +231,13 @@ jobs:
           sleep 1
           podman ps -a --filter name=landir-smoke --format '{{.Status}}' | grep -q "Exited (0)"
 
-      # The package was pushed with the PAT, so the visibility PATCH must use
-      # the same token — GITHUB_TOKEN gets 404 on PAT-created packages.
+      # Keep the package public. The repo-linked package is addressable with
+      # the workflow token; continue-on-error because it is already public.
       - name: Make package public
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ secrets.GHCR_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # PAT-pushed packages live under the user namespace and may not be
-          # linked to the repo, so the repo-scoped endpoint can 404 — fall
-          # back to the user-scoped one.
           gh api --method PATCH \
             "/repos/${{ github.repository }}/packages/container/landir/visibility" \
-            -f visibility=public \
-          || gh api --method PATCH \
-            "/user/packages/container/landir/visibility" \
             -f visibility=public
